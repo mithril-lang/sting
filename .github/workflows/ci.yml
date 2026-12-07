@@ -1,0 +1,100 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'chore/**']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Python tests
+        run: python3 -m unittest plugin.test_tools plugin.test_zap_api
+      - name: Rule/CWE integrity
+        run: python3 scripts/check-cwe-matrix.py
+      - name: Generated artifact provenance
+        run: python3 scripts/verify-kotoba-build.py
+
+  clojure:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '24'
+      - name: Install Clojure
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clojure
+      - name: Install pinned kbb runner
+        run: |
+          set -euo pipefail
+          curl -fsSLo /tmp/babashka.tar.gz https://github.com/babashka/babashka/releases/download/v1.13.230/babashka-1.13.230-linux-amd64.tar.gz
+          echo "590a131ec3456c2313ebcb5ae2ee6836ca1f01f481da08320cd8c8f46d3644f9  /tmp/babashka.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/babashka.tar.gz -C /tmp
+          mkdir -p "$RUNNER_TEMP/kbb/bin"
+          install -m 0755 /tmp/bb "$RUNNER_TEMP/kbb/bin/bb"
+          ln -s bb "$RUNNER_TEMP/kbb/bin/kbb"
+          echo "$RUNNER_TEMP/kbb/bin" >> "$GITHUB_PATH"
+          git init -q "$RUNNER_TEMP/kbb/kotoba"
+          git -C "$RUNNER_TEMP/kbb/kotoba" fetch -q --depth 1 https://github.com/kotoba-lang/kotoba.git 079843227f637edf295c1a52d66788840363e59c
+          git -C "$RUNNER_TEMP/kbb/kotoba" checkout -q FETCH_HEAD
+          cp nbb.edn "$RUNNER_TEMP/kbb/kotoba/nbb.edn"
+          echo "$RUNNER_TEMP/kbb/kotoba/bin" >> "$GITHUB_PATH"
+          git init -q "$RUNNER_TEMP/kbb/engine"
+          git -C "$RUNNER_TEMP/kbb/engine" fetch -q --depth 1 https://github.com/kotoba-lang/org-babashka-nbb.git 1675e6aab65d5a99e37840cc5012bc2eca6f4a07
+          git -C "$RUNNER_TEMP/kbb/engine" checkout -q FETCH_HEAD
+          (cd "$RUNNER_TEMP/kbb/engine" && npm install --ignore-scripts --no-save import-meta-resolve@4.2.0 >/dev/null)
+          echo "KBB_ENGINE=$RUNNER_TEMP/kbb/engine/cli.js" >> "$GITHUB_ENV"
+      - name: Verify kbb runner
+        run: |
+          test "$(bb --version)" = "babashka v1.13.230"
+          kbb --backend sci -e '(println "kbb ready")'
+      - name: Verify Kotoba toolchain provenance
+        run: python3 scripts/verify-toolchain-provenance.py --verify-classpath
+      - name: Clojure suite
+        run: ZAP_PROXY_REPO_ROOT="$PWD" kbb -M:test | tee "$RUNNER_TEMP/clojure-suite.log"
+      - name: Coverage gate
+        run: bash scripts/coverage-gate.sh --summary "$RUNNER_TEMP/clojure-suite.log"
+
+  security-and-export:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: Install audit tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ripgrep
+          curl -fsSLo /tmp/gitleaks.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  /tmp/gitleaks.tgz" | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
+          sudo install /tmp/gitleaks /usr/local/bin/gitleaks
+          curl -fsSLo /tmp/trufflehog.tgz https://github.com/trufflesecurity/trufflehog/releases/download/v3.100.1/trufflehog_3.100.1_linux_amd64.tar.gz
+          echo "b2460688116f29ce33f1afe16d14fef3fa3db928e74ba55a6c9fed392c60ad69  /tmp/trufflehog.tgz" | sha256sum -c -
+          tar -xzf /tmp/trufflehog.tgz -C /tmp trufflehog
+          sudo install /tmp/trufflehog /usr/local/bin/trufflehog
+      - name: Current-tree Gitleaks
+        run: /usr/local/bin/gitleaks dir . --config .gitleaks.toml --redact --exit-code 1
+      - name: Full-history Gitleaks
+        run: /usr/local/bin/gitleaks git . --config .gitleaks.toml --redact --exit-code 1
+      - name: Current-tree TruffleHog
+        run: |
+          /usr/local/bin/trufflehog filesystem . --no-update --exclude-paths .trufflehog-exclude.txt --json > trufflehog-current.jsonl
+          python3 scripts/summarize-trufflehog.py trufflehog-current.jsonl
+      - name: Full-history verified-secret scan
+        run: |
+          /usr/local/bin/trufflehog git file://"$PWD" --only-verified --no-update --exclude-paths .trufflehog-exclude.txt --json > trufflehog-history.jsonl
+          python3 scripts/summarize-trufflehog.py trufflehog-history.jsonl --reject-unverified
+      - name: Public export cleanliness
+        run: ./scripts/public-export-check.sh

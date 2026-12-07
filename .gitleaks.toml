@@ -1,0 +1,22 @@
+# Reviewed exceptions for values that are synthetic scanner inputs or public
+# dependency coordinates. Each exception is path- and rule-scoped; do not add
+# credential-looking values without documenting why they cannot authenticate.
+
+[[allowlists]]
+description = "Synthetic scanner credential fixtures that cannot authenticate"
+paths = ['''test/kotoba/zap_proxy/coverage_test\.cljc''']
+condition = "AND"
+regexTarget = "match"
+regexes = [
+  '''(?i)\b(BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|ghp_[A-Za-z0-9]{20,})\b''',
+]
+
+[[allowlists]]
+description = "Public pinned dependency commit coordinates"
+paths = ['''(?:deps|nbb)\.edn''']
+regexTarget = "match"
+regexes = ['''[0-9a-f]{40}''']
+
+[[allowlists]]
+description = "Historical consumed Clojure classpath cache paths, removed from tree"
+paths = ['''(?:^|/)\.cpcache/.*''']
