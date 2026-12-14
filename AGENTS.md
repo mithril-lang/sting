@@ -1,5 +1,7 @@
 # mithril-scanner — agent notes
 
+<!-- ontology-document: doc-agents -->
+
 **Mithril Scanner is an independent project.** It does not depend on
 kotoba-lang, cloud-kotoba, cloud-itonami, or itonami applications,
 and it is a separate project from those.

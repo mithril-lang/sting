@@ -1,5 +1,7 @@
 # hermes-mithril-scanner plugin
 
+<!-- ontology-document: doc-plugin-readme -->
+
 Hermes agent から `mithril-scanner` の DAST 判定核を呼ぶ plugin。
 プラグイン設計の正本は Hermes 本家 docs（`plugin.yaml` + `register(ctx)` + schemas/tools）。
 

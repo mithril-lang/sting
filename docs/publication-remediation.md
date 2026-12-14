@@ -1,5 +1,7 @@
 # Publication remediation record
 
+<!-- ontology-document: doc-docs-publication-remediation -->
+
 This branch implements the minimum gate from Mithril CS Item 1106 / audit Item
 1105 (Item 747 dossier). It does not authorize a visibility change.
 

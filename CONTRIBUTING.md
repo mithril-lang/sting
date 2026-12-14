@@ -1,5 +1,7 @@
 # Contributing
 
+<!-- ontology-document: doc-contributing -->
+
 Contributions are accepted through pull requests against `main`. By
 contributing, you agree that your contribution is licensed under the MIT
 license in [LICENSE](LICENSE) and that you have the right to submit it.

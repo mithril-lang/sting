@@ -1,5 +1,7 @@
 # kotoba/ — zap-proxy の kotoba.net package
 
+<!-- ontology-document: doc-kotoba-readme -->
+
 zap-proxy 判定核の **Kotoba 言語面**。`java.net.http` で書かれていた host transport
 層を、Kotoba の capability モデル（`:http/post` host authority）に載せ替えたもの。
 

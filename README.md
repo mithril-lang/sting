@@ -1,5 +1,7 @@
 # mithril-scanner
 
+<!-- ontology-document: doc-readme -->
+
 **mithril-scanner は Mithril の Web 脆弱性診断（DAST）
 スタックである。** 明示的な診断許諾が確認できた Web アプリに対して spider → passive scan →
 active scan（opt-in）→ report を実行する。
