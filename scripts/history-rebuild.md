@@ -1,5 +1,7 @@
 # Clean-history rebuild decision
 
+<!-- ontology-document: doc-scripts-history-rebuild -->
+
 The current private repository has disposable `.cpcache` files, an operator
 profile, and synthetic scanner fixtures in history. A public artifact should
 use a clean history rather than expose those commits or rely on broad scanner

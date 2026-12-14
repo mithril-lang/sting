@@ -1,5 +1,7 @@
 # Code of conduct
 
+<!-- ontology-document: doc-code-of-conduct -->
+
 ## Our standard
 
 Participants must make technical collaboration safe, specific, and useful.

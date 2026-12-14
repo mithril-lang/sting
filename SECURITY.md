@@ -1,5 +1,7 @@
 # Security policy
 
+<!-- ontology-document: doc-security -->
+
 ## Supported versions
 
 Security fixes are developed on `main` and backported only when a supported

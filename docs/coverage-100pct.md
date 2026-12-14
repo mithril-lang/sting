@@ -1,5 +1,7 @@
 # .cljc/.cljk 100% Coverage Gate (MITHRIL-2434)
 
+<!-- ontology-document: doc-docs-coverage-100pct -->
+
 Date: 2026-11-13. Parent: MITHRIL-1858 (ZAP-class capability coverage).
 Sub-issues: MITHRIL-2435 (core/report), 2436 (spider), 2437 (passive+parity),
 2438 (active+parity), 2439 (cli/auth/kbb_scan/plugin_entry + CI gate).

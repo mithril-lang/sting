@@ -1,5 +1,7 @@
 # Security assessment approval records
 
+<!-- ontology-document: doc-docs-authorization -->
+
 `zap_proxy_targets` and `allow_active` are not authorization. A scan requires a
 current record in the JSON file named by `ZAP_PROXY_APPROVALS_FILE`. The file
 must be owned by the process user and must not be writable by group or others;

@@ -1,5 +1,7 @@
 # Third-party notices
 
+<!-- ontology-document: doc-third-party-notices -->
+
 mithril-scanner is distributed under the MIT license. This file preserves the
 attribution and license notice for pinned Apache-2.0 components from
 [`kotoba-lang/kotoba`](https://github.com/kotoba-lang/kotoba). No kotoba

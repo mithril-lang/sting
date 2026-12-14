@@ -1,5 +1,7 @@
 # Public scope and security limitations
 
+<!-- ontology-document: doc-docs-public-scope -->
+
 ## Included in the open-source artifact
 
 - the bounded spider, passive checks, separately authorized active probes,

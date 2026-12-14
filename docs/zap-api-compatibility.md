@@ -1,5 +1,7 @@
 # ZAP JSON API compatibility: first Mithril implementation slice
 
+<!-- ontology-document: doc-docs-zap-api-compatibility -->
+
 Mithril Web Scanner implements a bounded subset of the [ZAP API URL format](https://www.zaproxy.org/docs/api/) for existing client workflows. It is a first-party scanner and does not invoke or package OWASP ZAP. Compatibility is tracked per endpoint and parameter; the service does not claim whole-API or scanner-rule parity.
 
 ## Start the loopback facade

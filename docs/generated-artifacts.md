@@ -1,5 +1,7 @@
 # Generated Kotoba artifacts
 
+<!-- ontology-document: doc-docs-generated-artifacts -->
+
 The repository carries the following generated files so installations do not
 need a Kotoba compiler:
 
