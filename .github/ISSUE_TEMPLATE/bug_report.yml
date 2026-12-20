@@ -1,0 +1,29 @@
+name: Bug report
+description: Report a reproducible defect in sting.
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What happened and what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: Minimal synthetic reproduction. Do not include customer data, live credentials, or third-party personal information. Exercise only systems you own or are explicitly authorized to test.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Revision or release
+      description: Exact commit SHA or release tarball version.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant output with secrets removed.
