@@ -80,16 +80,40 @@ sting --target https://example.test/app/ --yes --approval-id appr-1 --config ./s
 | `--runs-dir <path>` | Runs directory. Default `runs`. |
 | `--serve [--port <n>]` | Start the loopback-only local viewer over past runs. |
 | `--no-color` | Plain-text output without color codes, for pipes and logs. |
+| `--llm-provider <name>` | LLM provider for the optional findings summary. One of `openrouter`, `openai`, or `custom`. |
+| `--llm-model <id>` | LLM model identifier sent to the provider. |
+| `--llm-base-url <url>` | LLM OpenAI-compatible base URL. Required for `custom`. |
+| `--llm-api-key-env <name>` | Name of the environment variable holding your API key. Never pass a raw key on the command line. |
 
 ## Config
 
-User config lives at `~/.config/sting/config.mith`. It holds defaults for `target`, `max-pages`, and `active-allowed` in mith data form. Command-line flags win over config values. Pass `--config <path>` to load a file for one run; a missing file reads as empty config.
+User config lives at `~/.config/sting/config.mith`. It holds defaults for `target`, `max-pages`, `active-allowed`, and the LLM keys `llm-provider`, `llm-model`, `llm-base-url`, `llm-api-key-env`, and `llm-app-visibility` in mith data form. Command-line flags win over config values. Pass `--config <path>` to load a file for one run; a missing file reads as empty config.
 
 Example config:
 
 ```text
 { :target "https://example.test/app/" :max-pages 50 :active-allowed false }
 ```
+
+## LLM summary (bring your own key)
+
+Sting can optionally send the finished scan findings to an LLM you configure yourself and record the summary text in the run result, `report.json` as `llm_summary`, the HTML report, and stdout. The summary steps are recorded in the run result as `llm/summary` on success and `llm/error` when the provider returns an error body. The scan itself is unchanged when no LLM is configured. There is no Mithril-provided key and no silent fallback to one.
+
+Precedence is flag, then environment, then config, then built-in default. The environment variables are `STING_LLM_PROVIDER`, `STING_LLM_MODEL`, `STING_LLM_BASE_URL`, `STING_LLM_API_KEY_ENV`, and `STING_LLM_APP_VISIBILITY`. The matching config keys are `llm-provider`, `llm-model`, `llm-base-url`, `llm-api-key-env`, and `llm-app-visibility`. Configuration stores only the name of the variable that holds your key, never a key value. Set one of these variables in your shell before running Sting.
+
+| Provider | Default base URL | Key variable used when no explicit name is set |
+|---|---|---|
+| `openrouter` | `https://openrouter.ai/api/v1` | `STING_LLM_API_KEY`, else `OPENROUTER_API_KEY` |
+| `openai` | `https://api.openai.com/v1` | `STING_LLM_API_KEY` |
+| `custom` | none, `--llm-base-url` is required | `STING_LLM_API_KEY` |
+
+Only the OpenAI-compatible `{base}/chat/completions` shape is supported. Anthropic native request shapes are out of scope.
+
+Key rules. Never put a raw key on the command line, in a config file, or in a report. `--llm-api-key-env` and the `llm-api-key-env` config key name the variable to read. The host reads that variable, writes the key only to a temporary `0600` header file for the curl call, and removes the file after the call. The key never appears in curl arguments, stdout, stderr, `report.json`, or `scan.json`.
+
+Fail-closed rules. When an LLM is configured but the named key variable is unset or empty, the run stops before any network call with `llm-key-missing`. When the provider, model, or base URL is invalid, it stops with `llm-config-invalid`. A plain `http://` base URL is accepted only for loopback hosts (`127.0.0.1`, `localhost`, `::1`); a non-loopback `http://` base for `openrouter`, `openai`, or `custom` is `llm-config-invalid`, so a provider key is never sent over plaintext to a remote host. Use `https://` for remote endpoints. Sting never falls back to a Mithril key.
+
+OpenRouter attribution applies only when the provider is `openrouter`. Sting sends `HTTP-Referer: https://mithril.fund`, `X-OpenRouter-Title: Mithril Agent - Sting`, and `X-OpenRouter-Categories: cli-agent,security`. Per the OpenRouter app-attribution docs, a new Referer creates a public app by default. Set `STING_LLM_APP_VISIBILITY=hidden` (or config `llm-app-visibility=hidden`) to also send `X-OpenRouter-App-Visibility: hidden`. Only the exact value `hidden` is forwarded; any other value is ignored, and CR or LF in the value can never inject a header line. The visibility header is sent only when you set it explicitly. No attribution headers are sent for other providers.
 
 ## Local viewer
 
@@ -116,10 +140,12 @@ bash scripts/public-export-check.sh
 bash scripts/wire-e2e.sh
 ```
 
-Expect nine test files and a final `TOTAL passed=… failed=0` line. The CWE coverage gate runs inside `coverage_test` over the converted catalog with synthetic fixtures. `scripts/check-release-drift.sh` rebuilds `lib.mjs` through the release path and fails on byte drift, missing required imports, or missing public exports. `scripts/wire-e2e.sh` runs the built launcher against a real loopback server. Compiled `.mjs` artifacts must never be committed; the only tracked `.mjs` files are the test loader and the host launcher template.
+Expect ten test files and a final `TOTAL passed=… failed=0` line. The CWE coverage gate runs inside `coverage_test` over the converted catalog with synthetic fixtures. `scripts/check-release-drift.sh` rebuilds `lib.mjs` through the release path and fails on byte drift, missing required imports, or missing public exports. `scripts/wire-e2e.sh` runs the built launcher against a real loopback server, and `scripts/llm-stub-e2e.sh` exercises the LLM summary against a loopback stub. Compiled `.mjs` artifacts must never be committed; the only tracked `.mjs` files are the test loader and the host launcher template.
 
 ## Troubleshooting
 
 - `authorization-required` — no valid approval record covers the target, mode, and page cap, or `--yes` was given without `--approval-id`. Record approval through the wizard confirmation or an approval ledger file, then retry.
 - Transport unreachable — check the target URL and loopback or network reachability, then retry. Failed requests record a 599 response for that page and the crawl continues with other queued pages.
 - Page cap reached — the run reports `collection-state` as capped rather than complete. Raise `--max-pages` only under the same recorded approval.
+- `llm-key-missing` — an LLM provider is configured but the named key variable is unset or empty. Set `STING_LLM_API_KEY`, or pass `--llm-api-key-env <name>` naming a variable you have set. No network call was made.
+- `llm-config-invalid` — the LLM provider, model, or base URL is invalid, or `custom` was given without a base URL. Fix the `--llm-*` flags or the matching `STING_LLM_*` variables and retry. No network call was made.
