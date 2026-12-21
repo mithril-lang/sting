@@ -97,7 +97,7 @@ Example config:
 
 ## LLM summary (bring your own key)
 
-Sting can optionally send the finished scan findings to an LLM you configure yourself and record the summary text in the run result, `report.json` as `llm_summary`, the HTML report, and stdout. The summary steps are recorded in the run result as `llm/summary` on success and `llm/error` when the provider returns an error body. The scan itself is unchanged when no LLM is configured. There is no Mithril-provided key and no silent fallback to one.
+Sting can optionally send the finished scan findings to an LLM you configure yourself and record the summary text in the run result, `report.json` as `llm_summary`, the HTML report, and stdout. The summary steps are recorded in the run result as `llm/summary` on success. When the provider returns a non-2xx response, the run records a status-only `llm/error` such as `provider HTTP 400 (body omitted)`, leaves `llm_summary` empty, and never stores the provider error body in `report.json`, the HTML report, stdout, or stderr, because provider error bodies can echo request details. The scan itself is unchanged when no LLM is configured. There is no Mithril-provided key and no silent fallback to one.
 
 Precedence is flag, then environment, then config, then built-in default. The environment variables are `STING_LLM_PROVIDER`, `STING_LLM_MODEL`, `STING_LLM_BASE_URL`, `STING_LLM_API_KEY_ENV`, and `STING_LLM_APP_VISIBILITY`. The matching config keys are `llm-provider`, `llm-model`, `llm-base-url`, `llm-api-key-env`, and `llm-app-visibility`. Configuration stores only the name of the variable that holds your key, never a key value. Set one of these variables in your shell before running Sting.
 

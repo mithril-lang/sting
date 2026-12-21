@@ -54,6 +54,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             with open(CAPTURE_FILE, "a") as fh:
                 fh.write(json.dumps(record) + "\n")
             bump()
+            req = json.loads(body.decode("utf-8", "replace") or "{}")
+            if req.get("model") == "err/model":
+                payload = b'{"error":{"message":"STUB400MARKER sk-test-fake fragment"}}'
+                self.reply(400, {"content-type": "application/json"}, payload)
+                return
             payload = b'{"choices":[{"message":{"role":"assistant","content":"stub summary"}}]}'
             self.reply(200, {"content-type": "application/json"}, payload)
         else:
@@ -217,6 +222,31 @@ if grep -q "llm-key-missing" "$BASE/case5/stdout.txt" "$BASE/case5/stderr.txt" 2
 # case1 summary preservation (N1): stub summary must reach report.json and stdout.
 if [ -n "$report1" ] && grep -q "stub summary" "$report1"; then note "case1 summary preserved in report.json"; else echo "FAIL case1: stub summary missing from report.json"; FAIL=1; fi
 if grep -q "stub summary" "$BASE/case1/stdout.txt"; then note "case1 summary preserved in stdout"; else echo "FAIL case1: stub summary missing from stdout"; FAIL=1; fi
+
+# case6: provider HTTP 400 records a status-only llm/error and no summary (loopback base only).
+hits_before6=$(cat "$BASE/hits.txt" 2>/dev/null || echo 0)
+mkdir -p "$BASE/case6"
+env -u OPENROUTER_API_KEY PATH="$BASE/bin:$PATH" STING_CURL_ARGV_LOG="$BASE/curl-argv6.txt" STING_APPROVALS_FILE="$BASE/seeded.jsonl" STING_LLM_API_KEY="sk-test-fake" "$LAUNCHER" --target "$TARGET" --yes --approval-id "$seeded" --runs-dir "$BASE/case6/runs" --llm-provider custom --llm-model err/model --llm-base-url "$LLM_BASE" > "$BASE/case6/stdout.txt" 2> "$BASE/case6/stderr.txt"
+code6=$?
+echo "case6 provider-400 exit: $code6"
+hits_after6=$(cat "$BASE/hits.txt" 2>/dev/null || echo 0)
+if [ "$code6" = "0" ] && [ "$hits_after6" != "$hits_before6" ]; then note "case6 scan completes and llm request made"; else echo "FAIL case6: exit/hits"; FAIL=1; cat "$BASE/case6/stderr.txt"; fi
+report6=$(find "$BASE/case6/runs" -name report.json 2>/dev/null | head -1)
+html6=$(find "$BASE/case6/runs" -name report.html 2>/dev/null | head -1)
+if [ -n "$report6" ] && [ -f "$report6" ]; then note "case6 report.json present"; else echo "FAIL case6: no report.json"; FAIL=1; fi
+if [ -n "$html6" ] && [ -f "$html6" ]; then note "case6 report.html present"; else echo "FAIL case6: no report.html"; FAIL=1; fi
+if python3 -c "
+import json,sys
+d=json.load(open(sys.argv[1]))
+assert not d.get('llm_summary'), 'llm_summary present on provider 400'
+print('llm_summary empty on provider 400')
+" "$report6"; then note "case6 llm_summary empty"; else echo "FAIL case6: llm_summary"; FAIL=1; fi
+if grep -q "provider HTTP 400 (body omitted)" "$BASE/case6/stdout.txt"; then note "case6 status-only llm error in stdout"; else echo "FAIL case6: safe llm error missing from stdout"; FAIL=1; fi
+for surface in "$BASE/case6/stdout.txt" "$BASE/case6/stderr.txt" "$report6" "$html6"; do
+  if [ -n "$surface" ] && [ -f "$surface" ] && grep -q -E "sk-test-fake|STUB400MARKER|fragment" "$surface"; then echo "FAIL case6: provider error leaked into $(basename "$surface")"; FAIL=1; fi
+done
+note "case6 fake key and error marker absent from outputs checked"
+if [ -f "$BASE/curl-argv6.txt" ] && grep -q -E "sk-test-fake|STUB400MARKER" "$BASE/curl-argv6.txt"; then echo "FAIL case6: leak into curl argv"; FAIL=1; else note "case6 fake key absent from curl argv"; fi
 
 if [ "$FAIL" -ne 0 ]; then echo "LLM STUB FAIL"; exit 1; fi
 echo "LLM STUB PASS"
