@@ -97,9 +97,9 @@ Example config:
 
 ## LLM summary (bring your own key)
 
-Sting can optionally send the finished scan findings to an LLM you configure yourself and record a short summary step in the run result. The scan itself is unchanged when no LLM is configured. There is no Mithril-provided key and no silent fallback to one.
+Sting can optionally send the finished scan findings to an LLM you configure yourself and record the summary text in the run result, `report.json` as `llm_summary`, the HTML report, and stdout. The summary steps are recorded in the run result as `llm/summary` on success and `llm/error` when the provider returns an error body. The scan itself is unchanged when no LLM is configured. There is no Mithril-provided key and no silent fallback to one.
 
-Precedence is flag, then environment, then config, then built-in default. The environment variables are `STING_LLM_PROVIDER`, `STING_LLM_MODEL`, `STING_LLM_BASE_URL`, and `STING_LLM_API_KEY_ENV`. Configuration stores only the name of the variable that holds your key, never a key value. Set one of these variables in your shell before running Sting.
+Precedence is flag, then environment, then config, then built-in default. The environment variables are `STING_LLM_PROVIDER`, `STING_LLM_MODEL`, `STING_LLM_BASE_URL`, `STING_LLM_API_KEY_ENV`, and `STING_LLM_APP_VISIBILITY`. The matching config keys are `llm-provider`, `llm-model`, `llm-base-url`, `llm-api-key-env`, and `llm-app-visibility`. Configuration stores only the name of the variable that holds your key, never a key value. Set one of these variables in your shell before running Sting.
 
 | Provider | Default base URL | Key variable used when no explicit name is set |
 |---|---|---|
@@ -111,9 +111,9 @@ Only the OpenAI-compatible `{base}/chat/completions` shape is supported. Anthrop
 
 Key rules. Never put a raw key on the command line, in a config file, or in a report. `--llm-api-key-env` and the `llm-api-key-env` config key name the variable to read. The host reads that variable, writes the key only to a temporary `0600` header file for the curl call, and removes the file after the call. The key never appears in curl arguments, stdout, stderr, `report.json`, or `scan.json`.
 
-Fail-closed rules. When an LLM is configured but the named key variable is unset or empty, the run stops before any network call with `llm-key-missing`. When the provider, model, or base URL is invalid, it stops with `llm-config-invalid`. Sting never falls back to a Mithril key.
+Fail-closed rules. When an LLM is configured but the named key variable is unset or empty, the run stops before any network call with `llm-key-missing`. When the provider, model, or base URL is invalid, it stops with `llm-config-invalid`. A plain `http://` base URL is accepted only for loopback hosts (`127.0.0.1`, `localhost`, `::1`); a non-loopback `http://` base for `openrouter`, `openai`, or `custom` is `llm-config-invalid`, so a provider key is never sent over plaintext to a remote host. Use `https://` for remote endpoints. Sting never falls back to a Mithril key.
 
-OpenRouter attribution applies only when the provider is `openrouter`. Sting sends `HTTP-Referer: https://mithril.fund`, `X-OpenRouter-Title: Mithril Agent - Sting`, and `X-OpenRouter-Categories: cli-agent,security`. Per the OpenRouter app-attribution docs, a new Referer creates a public app by default. Set `STING_LLM_APP_VISIBILITY=hidden` to also send `X-OpenRouter-App-Visibility` with that value. The visibility header is sent only when you set it explicitly. No attribution headers are sent for other providers.
+OpenRouter attribution applies only when the provider is `openrouter`. Sting sends `HTTP-Referer: https://mithril.fund`, `X-OpenRouter-Title: Mithril Agent - Sting`, and `X-OpenRouter-Categories: cli-agent,security`. Per the OpenRouter app-attribution docs, a new Referer creates a public app by default. Set `STING_LLM_APP_VISIBILITY=hidden` (or config `llm-app-visibility=hidden`) to also send `X-OpenRouter-App-Visibility: hidden`. Only the exact value `hidden` is forwarded; any other value is ignored, and CR or LF in the value can never inject a header line. The visibility header is sent only when you set it explicitly. No attribution headers are sent for other providers.
 
 ## Local viewer
 

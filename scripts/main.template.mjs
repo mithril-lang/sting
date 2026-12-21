@@ -117,37 +117,36 @@ function urlInsideAsset(url, asset) {
 
 
 function llmEnv() {
-  const out = {};
-  for (const name of ["STING_LLM_PROVIDER", "STING_LLM_MODEL", "STING_LLM_BASE_URL", "STING_LLM_API_KEY_ENV"]) {
-    const value = process.env[name];
-    if (typeof value === "string" && value.trim() !== "") out[name] = value;
-  }
-  const provider = out.STING_LLM_PROVIDER;
-  const model = out.STING_LLM_MODEL;
-  const baseUrl = out.STING_LLM_BASE_URL;
-  if (provider === undefined && model === undefined && baseUrl === undefined) return out;
-  const lower = (v) => String(v || "").trim().toLowerCase();
   const picked = {};
-  if (provider !== undefined) picked["llm-provider"] = lower(provider);
-  if (model !== undefined) picked["llm-model"] = String(model).trim();
-  if (baseUrl !== undefined) picked["llm-base-url"] = String(baseUrl).trim();
-  const keyEnv = out.STING_LLM_API_KEY_ENV;
-  const lowerProvider = lower(provider);
-  if (typeof keyEnv === "string" && keyEnv.trim() !== "") {
-    picked["llm-api-key-env"] = String(keyEnv).trim();
-  } else if (typeof process.env.STING_LLM_API_KEY === "string" && process.env.STING_LLM_API_KEY.trim() !== "") {
-    picked["llm-api-key-env"] = "STING_LLM_API_KEY";
-  } else if (lowerProvider === "openrouter" && typeof process.env.OPENROUTER_API_KEY === "string" && process.env.OPENROUTER_API_KEY.trim() !== "") {
-    picked["llm-api-key-env"] = "OPENROUTER_API_KEY";
-  }
+  const read = (name) => {
+    const value = process.env[name];
+    return typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
+  };
+  const provider = read("STING_LLM_PROVIDER");
+  const model = read("STING_LLM_MODEL");
+  const baseUrl = read("STING_LLM_BASE_URL");
+  const keyEnv = read("STING_LLM_API_KEY_ENV");
+  const visibility = read("STING_LLM_APP_VISIBILITY");
+  if (provider !== undefined) picked["llm-provider"] = provider.toLowerCase();
+  if (model !== undefined) picked["llm-model"] = model;
+  if (baseUrl !== undefined) picked["llm-base-url"] = baseUrl;
+  if (keyEnv !== undefined) picked["llm-api-key-env"] = keyEnv;
+  if (visibility !== undefined) picked["llm-app-visibility"] = visibility;
   return picked;
 }
 
-function llmKeyPresent() {
+function llmKeyPresent(candidateName) {
   const out = {};
+  const present = (name) => typeof process.env[name] === "string" && process.env[name].trim() !== "";
   for (const name of ["STING_LLM_PROVIDER", "STING_LLM_MODEL", "STING_LLM_BASE_URL", "STING_LLM_API_KEY_ENV", "STING_LLM_API_KEY", "OPENROUTER_API_KEY"]) {
-    const value = process.env[name];
-    if (typeof value === "string" && value.trim() !== "") out[name] = true;
+    if (present(name)) out[name] = true;
+  }
+  const candidates = [];
+  if (typeof candidateName === "string" && candidateName.trim() !== "") candidates.push(candidateName.trim());
+  const namedByEnv = process.env.STING_LLM_API_KEY_ENV;
+  if (typeof namedByEnv === "string" && namedByEnv.trim() !== "") candidates.push(namedByEnv.trim());
+  for (const name of candidates) {
+    if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && present(name)) out[name] = true;
   }
   return out;
 }
@@ -167,6 +166,9 @@ function llmChatHost(request) {
   try {
     const parsed = new URL(baseUrl);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return fail("llm-config-invalid");
+    const hostName = parsed.hostname.toLowerCase();
+    const isLoopback = hostName === "127.0.0.1" || hostName === "localhost" || hostName === "::1";
+    if (parsed.protocol === "http:" && !isLoopback) return fail("llm-config-invalid");
     url = parsed.href.replace(/\/+$/, "") + "/chat/completions";
   } catch {
     return fail("llm-config-invalid");
@@ -181,15 +183,15 @@ function llmChatHost(request) {
   const extra = request.headers && typeof request.headers === "object" ? request.headers : {};
   for (const key of Object.keys(extra)) {
     if (key === "Authorization") continue;
-    if (typeof extra[key] === "string") headersToSend[key] = extra[key];
+    if (typeof extra[key] === "string" && !/[\r\n]/.test(extra[key])) headersToSend[key] = extra[key];
   }
   if (provider === "openrouter") {
     if (!headersToSend["HTTP-Referer"]) headersToSend["HTTP-Referer"] = "https://mithril.fund";
     if (!headersToSend["X-OpenRouter-Title"]) headersToSend["X-OpenRouter-Title"] = "Mithril Agent - Sting";
     if (!headersToSend["X-OpenRouter-Categories"]) headersToSend["X-OpenRouter-Categories"] = "cli-agent,security";
     const visibility = process.env.STING_LLM_APP_VISIBILITY;
-    if (typeof visibility === "string" && visibility.trim() !== "") {
-      headersToSend["X-OpenRouter-App-Visibility"] = visibility.trim();
+    if (typeof visibility === "string" && visibility.trim() === "hidden") {
+      headersToSend["X-OpenRouter-App-Visibility"] = "hidden";
     }
   }
   const headerLines = ["Content-Type: application/json", "Authorization: Bearer " + apiKey, ...Object.entries(headersToSend).map(([k, v]) => k + ": " + v)];
@@ -423,6 +425,7 @@ function makeRunsHost(runsDir) {
           "report/total": plain.total,
           "report/findings": plain.findings,
           "report/catalog": { version: catalog.version, "last-updated": catalog.last_updated },
+          "report/llm-summary": plain.llm_summary || undefined,
         };
       } catch {
         return undefined;
