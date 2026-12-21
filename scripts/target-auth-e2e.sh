@@ -131,5 +131,33 @@ echo "case2 server hits before=$hits_before2 after=$hits_after2"
 if [ "$hits_after2" = "$hits_before2" ]; then note "case2 zero server GETs"; else echo "FAIL case2: server request made without value"; FAIL=1; fi
 if [ "$code2" != "0" ]; then note "case2 nonzero exit"; else echo "FAIL case2: expected fail-closed exit"; FAIL=1; fi
 if grep -q "target-auth-missing" "$BASE/case2/stdout.txt" "$BASE/case2/stderr.txt" 2>/dev/null; then note "case2 target-auth-missing reported"; else echo "FAIL case2: no target-auth-missing"; head -n 5 "$BASE/case2/stdout.txt" "$BASE/case2/stderr.txt"; FAIL=1; fi
+mkdir -p "$BASE/bin3"
+cat > "$BASE/bin3/curl" <<'SHEOF'
+#!/usr/bin/env bash
+printf 'call
+' >> "$STING_CURL_COUNT_LOG"
+exit 7
+SHEOF
+chmod +x "$BASE/bin3/curl"
+run_shim_probe() {
+  probe_label="$1"
+  probe_target="$2"
+  probe_dir="$3"
+  mkdir -p "$probe_dir"
+  printf '{"id":"appr-ta-shim","target":"%s","mode":"passive","max-pages":50}
+' "$probe_target" > "$probe_dir/seeded.jsonl"
+  : > "$probe_dir/curl-calls.txt"
+  env -u OPENROUTER_API_KEY -u STING_LLM_API_KEY -u STING_TARGET_AUTH_BEARER_ENV -u STING_TARGET_AUTH_COOKIE_ENV PATH="$BASE/bin3:$PATH" STING_CURL_COUNT_LOG="$probe_dir/curl-calls.txt" STING_APPROVALS_FILE="$probe_dir/seeded.jsonl" MY_TEST_BEARER="test-target-bearer-value" MY_TEST_COOKIE="test-target-cookie-value" timeout 60 "$LAUNCHER" --target "$probe_target" --yes --approval-id appr-ta-shim --runs-dir "$probe_dir/runs" --no-color --target-auth-bearer-env MY_TEST_BEARER --target-auth-cookie-env MY_TEST_COOKIE > "$probe_dir/stdout.txt" 2> "$probe_dir/stderr.txt"
+  probe_code=$?
+  probe_calls=$(wc -l < "$probe_dir/curl-calls.txt" | tr -d ' ')
+  echo "$probe_label exit: $probe_code curl-calls: $probe_calls"
+  if [ "$probe_code" != "0" ]; then :; else echo "FAIL $probe_label: expected nonzero exit"; FAIL=1; fi
+  if [ "$probe_calls" = "0" ]; then note "$probe_label zero curl invocations"; else echo "FAIL $probe_label: curl invoked"; FAIL=1; fi
+  if grep -q "target-auth-invalid" "$probe_dir/stdout.txt" "$probe_dir/stderr.txt" 2>/dev/null; then note "$probe_label target-auth-invalid reported"; else echo "FAIL $probe_label: no target-auth-invalid"; head -n 5 "$probe_dir/stdout.txt" "$probe_dir/stderr.txt"; FAIL=1; fi
+  if grep -q -E "test-target-bearer-value|test-target-cookie-value" "$probe_dir/stdout.txt" "$probe_dir/stderr.txt" 2>/dev/null; then echo "FAIL $probe_label: fake value in output"; FAIL=1; else note "$probe_label fake values absent from output"; fi
+}
+run_shim_probe "case3 uppercase" "HTTP://app.example.test:8080/" "$BASE/case3"
+run_shim_probe "case4 userinfo" "http://localhost:@app.example.test:8080/" "$BASE/case4"
+
 if [ "$FAIL" -ne 0 ]; then echo "TARGET AUTH FAIL"; exit 1; fi
 echo "TARGET AUTH PASS"

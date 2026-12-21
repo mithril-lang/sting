@@ -169,7 +169,7 @@ function targetAuthEnv() {
 
 function targetAuthValuePresent(name) {
   const value = process.env[name];
-  return typeof value === "string" && value.trim() !== "" && !/[\r\n]/.test(value);
+  return typeof value === "string" && value.trim() !== "" && !/[\u0000-\u001F\u007F]/.test(value);
 }
 
 function targetAuthKeyPresent(bearerName, cookieName) {
@@ -296,8 +296,9 @@ const transport = {
       throw new Error("Requested method is outside the approved scope.");
     }
     let url;
+    let parsed;
     try {
-      const parsed = new URL(String(request.url));
+      parsed = new URL(String(request.url));
       if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
         throw new Error("unsupported protocol");
       }
@@ -310,8 +311,19 @@ const transport = {
       };
     }
     let headerFile = null;
-    let headerArgs = [];
     const descriptor = request["target-auth"];
+    if (descriptor && typeof descriptor === "object") {
+      if ((parsed.username !== "" && parsed.username !== undefined) || (parsed.password !== "" && parsed.password !== undefined)) {
+        return { status: 599, headers: { "sting-transport-error": "target-auth-invalid" }, body: "" };
+      }
+      if (parsed.protocol === "http:") {
+        const hn = String(parsed.hostname || "").toLowerCase();
+        if (hn !== "127.0.0.1" && hn !== "localhost" && hn !== "::1" && hn !== "[::1]") {
+          return { status: 599, headers: { "sting-transport-error": "target-auth-invalid" }, body: "" };
+        }
+      }
+    }
+    let headerArgs = [];
     if (descriptor && typeof descriptor === "object") {
       const lines = [];
       const specs = [
@@ -324,7 +336,7 @@ const transport = {
         if (name === "") continue;
         if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) { authError = "target-auth-invalid"; break; }
         const value = process.env[name];
-        if (typeof value !== "string" || value.trim() === "" || /[\r\n]/.test(value)) { authError = "target-auth-missing"; break; }
+        if (typeof value !== "string" || value.trim() === "" || /[\u0000-\u001F\u007F]/.test(value)) { authError = "target-auth-missing"; break; }
         lines.push(spec.header + value);
       }
       if (authError) {
@@ -333,7 +345,7 @@ const transport = {
       if (lines.length > 0) {
         headerFile = path.join(os.tmpdir(), "sting-target-auth-" + process.pid + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10) + ".hdr");
         try {
-          fs.writeFileSync(headerFile, lines.join(NL) + NL, { encoding: "utf8", mode: 0o600 });
+          fs.writeFileSync(headerFile, lines.join(NL) + NL, { encoding: "utf8", mode: 0o600, flag: "wx" });
           try { fs.chmodSync(headerFile, 0o600); } catch {}
         } catch {
           try { fs.unlinkSync(headerFile); } catch {}
