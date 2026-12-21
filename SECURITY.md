@@ -6,7 +6,7 @@ Security fixes are developed on `main` and backported only when a supported rele
 
 ## Reporting a vulnerability
 
-Do not open a public issue for a suspected vulnerability. Use GitHub Private Vulnerability Reporting for this repository at https://github.com/mithril-lang/mithril-scanner-oss/security/advisories/new (the repository is scheduled to be renamed to `mithril-lang/sting` after this port merges, and the private reporting route moves with it). If that route is unavailable, contact the maintainers through the security contact published at https://mithril.fund and include the affected revision, impact, reproducer, and any proposed embargo.
+Do not open a public issue for a suspected vulnerability. Use GitHub Private Vulnerability Reporting for this repository at https://github.com/mithril-lang/sting/security/advisories/new. If that route is unavailable, contact the maintainers through the security contact published at https://mithril.fund and include the affected revision, impact, reproducer, and any proposed embargo.
 
 Do not test third-party systems. Reports may only exercise the scanner against systems you own or are explicitly authorized to test. Do not include customer data, live credentials, or third-party personal information in a report.
 
