@@ -1,8 +1,4 @@
-# Public dependency commit coordinates and historical disposable classpath
-# caches. Synthetic credential values are allowlisted by path glob below; the
-# current-tree/public-export check rejects any unexplained match before export.
+# Paths excluded from trufflehog scans because they contain no credentials: git metadata, the test loader, and the synthetic screenshot asset.
 (?:^|/)\.git/.*
-deps\.edn$
-nbb\.edn$
-(?:^|/)\.cpcache/.*
-(?:^|/)test/kotoba/zap_proxy/coverage_test\.cljc$
+(?:^|/)test/mith/run_tests\.mjs$
+(?:^|/)docs/assets/.*

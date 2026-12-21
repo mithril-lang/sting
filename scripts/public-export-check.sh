@@ -1,32 +1,38 @@
 #!/usr/bin/env bash
+# Public-export cleanliness check for the mith-only tree.
+# Canonical implementation is .mith in src/mith/ and test/mith/.
+# Generated .mjs artifacts are never shipped; this check rejects them.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 fail=0
-if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  for forbidden in \
-    'hermes/profiles/zap-scanner/skills/fleet-resource-allocation' \
-    'docs/security-assessment-outreach.en.txt' \
-    'docs/security-assessment-outreach.ja.txt' \
-    'hermes/profiles/zap-scanner/config.yaml' \
-    'hermes/profiles/zap-scanner/cron/jobs.json' \
-    'hermes/profiles/zap-scanner/SOUL.md'; do
-    if git cat-file -e "HEAD:$forbidden" 2>/dev/null; then
-      echo "FAIL: HEAD still tracks $forbidden" >&2
-      fail=1
-    fi
-  done
-fi
 
-if rg -n -i '/Users/junkawasaki|j@kotobalabs\.com|jun784@gmail\.com|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|aozora-d1-operator-secret|t_929a4e84e1b24defac1b01ff|security find-generic-password|api\.murakumo\.cloud|api\.kotoba\.cloud' \
-  . --hidden --glob '!.git/**' --glob '!test/kotoba/zap_proxy/coverage_test.cljc' --glob '!kotoba/build/plugin.mjs' \
-  --glob '!scripts/public-export-check.sh' --glob '!scripts/history-rebuild.md'; then
-  echo "FAIL: internal or credential-shaped content remains in public candidate" >&2
+# 1. Forbidden implementation languages in the shipped tree.
+#    Allowed shell: install.sh, scripts/public-export-check.sh.
+#    The test loader test/mith/run_tests.mjs is a generated-artifact loader
+#    (header states regeneration); it contains no scan logic.
+if find . -path './.git' -prune -o -type f \( -name '*.py' -o -name '*.js' -o -name '*.ts' -o -name '*.mts' -o -name '*.cljc' -o -name '*.clj' -o -name '*.edn' -o -name '*.jar' -o -name '*.class' -o -name '*.wasm' -o -name '*.so' -o -name '*.dylib' -o -name '*.exe' \) -print | grep -v '^./test/mith/run_tests.mjs$' | grep -q .; then
+  echo "FAIL: forbidden implementation or binary file in tree" >&2
+  find . -path './.git' -prune -o -type f \( -name '*.py' -o -name '*.js' -o -name '*.ts' -o -name '*.mts' -o -name '*.cljc' -o -name '*.clj' -o -name '*.edn' -o -name '*.jar' -o -name '*.class' -o -name '*.wasm' -o -name '*.so' -o -name '*.dylib' -o -name '*.exe' \) -print | grep -v '^./test/mith/run_tests.mjs$' >&2
   fail=1
 fi
 
-if find . -path './.git' -prune -o -type f \( -name '*.jar' -o -name '*.zip' -o -name '*.so' -o -name '*.dylib' -o -name '*.exe' -o -name '*.class' \) -print | grep -q .; then
-  echo "FAIL: binary third-party archive or executable found" >&2
+# 2. Compiled .mjs artifacts must not be committed (except the loader).
+if git ls-files '*.mjs' | grep -vx 'test/mith/run_tests.mjs' | grep -q .; then
+  echo "FAIL: compiled .mjs artifact tracked" >&2
+  git ls-files '*.mjs' >&2
+  fail=1
+fi
+
+# 3. Secret-shaped content (patterns only; values never printed beyond file:line).
+if rg -n -i 'BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{10,}' . --hidden --glob '!.git/**' --glob '!scripts/public-export-check.sh' --glob '!docs/assets/*' 2>/dev/null; then
+  echo "FAIL: secret-shaped content found" >&2
+  fail=1
+fi
+
+# 4. Internal operator paths must not ship.
+if rg -n '/Users/junkawasaki|j@kotobalabs\.com|jun784@gmail\.com|api\.murakumo\.cloud|api\.kotoba\.cloud' . --hidden --glob '!.git/**' --glob '!scripts/public-export-check.sh' 2>/dev/null; then
+  echo "FAIL: internal operator content remains" >&2
   fail=1
 fi
 

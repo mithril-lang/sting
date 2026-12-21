@@ -1,4 +1,5 @@
+runs/
+*.mjs
+!test/mith/run_tests.mjs
 __pycache__/
 *.pyc
-.cpcache/
-.nbb/
