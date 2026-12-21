@@ -1,0 +1,52 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: mithril-bakeoff-o4-8
+    env:
+      CI: "true"
+      NO_COLOR: "1"
+      UPSTREAM_SHA: "7dd0db2e7dbf6b3e97c493d387c97a47cf068509"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - name: Fetch pinned mithril-lang compiler
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/mithril-lang"
+          git init -q "$RUNNER_TEMP/mithril-lang"
+          git -C "$RUNNER_TEMP/mithril-lang" remote add origin https://github.com/mithril-lang/mithril-lang.git
+          git -C "$RUNNER_TEMP/mithril-lang" fetch -q --depth 1 origin "$UPSTREAM_SHA"
+          git -C "$RUNNER_TEMP/mithril-lang" checkout -q FETCH_HEAD
+      - name: Build release tarball
+        run: |
+          set -euo pipefail
+          STING_COMPILER="$RUNNER_TEMP/mithril-lang/bin/compiler/mithril-native-package.mjs" bash scripts/build-release.sh
+      - name: Publish release asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ -n "${GITHUB_REF_NAME:-}" ]; then
+            TAG="$GITHUB_REF_NAME"
+          else
+            TAG="v${GITHUB_SHA::7}"
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" sting-release.tar.gz --clobber
+          else
+            gh release create "$TAG" sting-release.tar.gz --title "$TAG" --generate-notes --target "$GITHUB_SHA"
+          fi

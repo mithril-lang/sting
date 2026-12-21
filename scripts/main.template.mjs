@@ -1,0 +1,401 @@
+// sting host launcher. Generated host glue. No scan logic lives here.
+// The canonical scanner is the .mith package compiled to lib.mjs beside this
+// file. This launcher supplies only the host and transport functions the
+// package declares: prompting, stdout, synchronous HTTP via curl,
+// approval-ledger persistence, config reads, file writes, and the loopback
+// viewer HTTP server used by --serve.
+//
+// Redirect policy: redirects are returned as-is. curl is invoked with -q
+// first (so rc files are ignored), without -L, with --max-redirs 0, and
+// restricted to the http and https protocols, so a 3xx response reaches the
+// scanner unchanged and no approved scope is ever widened by following a
+// redirect to another origin.
+//
+// Failure policy: a transport failure (timeout, size cap, unreachable host,
+// or curl error) returns a synthetic 599 response with an empty body and a
+// sting-transport-error header. The scanner records that response and keeps
+// crawling other queued pages. Only non-GET requests are refused, and they
+// are refused before any network call.
+//
+// Approval ledger: appendApproval records one JSON object per line in the
+// ledger file ($STING_APPROVALS_FILE, default ~/.config/sting/approvals.jsonl).
+// resolveApproval reads the file and succeeds only when the id exists, the
+// stored mode matches the requested mode, the requested cap fits the stored
+// cap, and the requested URL sits inside the stored target asset. Unknown ids
+// never resolve.
+import { spawnSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as http from "node:http";
+import * as os from "node:os";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+import { StringDecoder } from "node:string_decoder";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const lib = await import(path.join(HERE, "lib.mjs"));
+
+const MAX_BODY_BYTES = 2 * 1024 * 1024;
+const REQUEST_TIMEOUT_SECONDS = 15;
+const NL = String.fromCharCode(10);
+const CR = String.fromCharCode(13);
+const CRNL = CR + NL;
+
+function approvalsFile() {
+  const configured = process.env.STING_APPROVALS_FILE;
+  if (configured) return configured;
+  return path.join(os.homedir(), ".config", "sting", "approvals.jsonl");
+}
+
+function readApprovals() {
+  let text;
+  try {
+    text = fs.readFileSync(approvalsFile(), "utf8");
+  } catch {
+    return [];
+  }
+  const records = [];
+  for (const line of text.split(NL)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    try {
+      records.push(JSON.parse(trimmed));
+    } catch {
+      // A malformed ledger line never grants approval.
+    }
+  }
+  return records;
+}
+
+function appendApprovalRecord(record) {
+  const file = approvalsFile();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const id = "appr-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+  const stored = { id, target: record.target, mode: record.mode, "max-pages": record["max-pages"] };
+  fs.appendFileSync(file, JSON.stringify(stored) + NL, "utf8");
+  return id;
+}
+
+function assetForTarget(target) {
+  const parsed = new URL(target);
+  const origin = parsed.origin;
+  let assetPath = parsed.pathname || "/";
+  if (!assetPath.endsWith("/")) {
+    const lastSegment = assetPath.slice(assetPath.lastIndexOf("/") + 1);
+    const looksLikeDirectory = !lastSegment.includes(".") || assetPath.endsWith("/");
+    assetPath = looksLikeDirectory ? assetPath + "/" : assetPath;
+  }
+  return { origin, path: assetPath };
+}
+
+function urlInsideAsset(url, asset) {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.origin !== asset.origin) return false;
+  let pathname;
+  let assetPath;
+  try {
+    pathname = decodeURIComponent(parsed.pathname || "/");
+    assetPath = decodeURIComponent(asset.path || "/");
+  } catch {
+    return false;
+  }
+  if (assetPath === "/") return true;
+  if (pathname === assetPath) return true;
+  const prefix = assetPath.endsWith("/") ? assetPath : assetPath + "/";
+  if (pathname.startsWith(prefix)) return true;
+  if (assetPath.endsWith("/") && pathname === assetPath.slice(0, -1)) return true;
+  return false;
+}
+
+const transport = {
+  resolveApproval(id, url, mode, maxPages) {
+    const record = readApprovals().find((entry) => entry && entry.id === id);
+    if (!record) return { ok: false };
+    if (record.mode !== mode) return { ok: false };
+    const storedCap = record["max-pages"];
+    if (!Number.isInteger(storedCap) || !Number.isInteger(maxPages)) return { ok: false };
+    if (maxPages < 1 || maxPages > storedCap || storedCap > 500) return { ok: false };
+    let asset;
+    try {
+      asset = assetForTarget(String(record.target));
+    } catch {
+      return { ok: false };
+    }
+    if (!urlInsideAsset(String(url), asset)) return { ok: false };
+    return { ok: true, mode: record.mode, "max-pages": storedCap, assets: [asset] };
+  },
+  httpGet(request) {
+    if (!request || request.method !== "GET") {
+      throw new Error("Requested method is outside the approved scope.");
+    }
+    let url;
+    try {
+      const parsed = new URL(String(request.url));
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        throw new Error("unsupported protocol");
+      }
+      url = parsed.href;
+    } catch {
+      return {
+        status: 599,
+        headers: { "sting-transport-error": "invalid-url" },
+        body: "",
+      };
+    }
+    const args = [
+      "-q",
+      "-sS",
+      "--max-redirs", "0",
+      "--proto", "=http,https",
+      "--proto-redir", "=http,https",
+      "--max-time", String(REQUEST_TIMEOUT_SECONDS),
+      "--max-filesize", String(MAX_BODY_BYTES),
+      "-A", "sting/1.0",
+      "-D", "-",
+      "-o", "-",
+      "-w", NL + "__sting_status__:%{http_code}",
+      "--",
+      url,
+    ];
+    const result = spawnSync("curl", args, { encoding: "utf8", maxBuffer: MAX_BODY_BYTES * 4 + 1024 * 1024 });
+    if (result.error || result.status !== 0) {
+      return {
+        status: 599,
+        headers: { "sting-transport-error": "request-failed" },
+        body: "",
+      };
+    }
+    const stdout = String(result.stdout || "");
+    const marker = NL + "__sting_status__:";
+    const markerIndex = stdout.lastIndexOf(marker);
+    if (markerIndex < 0) {
+      return {
+        status: 599,
+        headers: { "sting-transport-error": "malformed-response" },
+        body: "",
+      };
+    }
+    const status = Number.parseInt(stdout.slice(markerIndex + marker.length).trim(), 10);
+    const headAndBody = stdout.slice(0, markerIndex);
+    const headerEnd = headAndBody.indexOf(CRNL + CRNL);
+    const bodyStart = headerEnd >= 0 ? headerEnd + 4 : 0;
+    const headers = {};
+    if (headerEnd >= 0) {
+      for (const line of headAndBody.slice(0, headerEnd).split(CRNL)) {
+        const colon = line.indexOf(":");
+        if (colon <= 0) continue;
+        const name = line.slice(0, colon).trim().toLowerCase();
+        const value = line.slice(colon + 1).trim();
+        if (Object.hasOwn(headers, name)) {
+          const existing = headers[name];
+          headers[name] = Array.isArray(existing) ? [...existing, value] : [existing, value];
+        } else {
+          headers[name] = value;
+        }
+      }
+    }
+    let body = headAndBody.slice(bodyStart);
+    if (body.length > MAX_BODY_BYTES) body = body.slice(0, MAX_BODY_BYTES);
+    return { status, headers, body };
+  },
+};
+
+let stdinLeftover = "";
+let stdinEof = false;
+const stdinDecoder = new StringDecoder("utf8");
+const stdinWaitCell = new Int32Array(new SharedArrayBuffer(4));
+function promptSync(question) {
+  process.stderr.write(String(question));
+  const buffer = Buffer.alloc(4096);
+  let acc = stdinLeftover;
+  stdinLeftover = "";
+  for (;;) {
+    const newline = acc.indexOf(NL);
+    if (newline >= 0) {
+      let line = acc.slice(0, newline);
+      stdinLeftover = acc.slice(newline + 1);
+      if (line.endsWith(CR)) line = line.slice(0, -1);
+      return line;
+    }
+    if (stdinEof) {
+      return acc.endsWith(CR) ? acc.slice(0, -1) : acc;
+    }
+    let bytesRead;
+    try {
+      bytesRead = fs.readSync(0, buffer, 0, buffer.length, null);
+    } catch (error) {
+      if (error && error.code === "EAGAIN") {
+        Atomics.wait(stdinWaitCell, 0, 0, 10);
+        continue;
+      }
+      stdinEof = true;
+      continue;
+    }
+    if (bytesRead === 0) {
+      stdinEof = true;
+      acc += stdinDecoder.end();
+      continue;
+    }
+    acc += stdinDecoder.write(buffer.subarray(0, bytesRead));
+  }
+}
+
+function parseRunsDir(argv) {
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === "--runs-dir" && i + 1 < argv.length) return argv[i + 1];
+    if (argv[i].startsWith("--runs-dir=")) return argv[i].slice("--runs-dir=".length);
+  }
+  return "runs";
+}
+
+function parseServePort(argv) {
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === "--port" && i + 1 < argv.length) return Number.parseInt(argv[i + 1], 10);
+    if (argv[i].startsWith("--port=")) return Number.parseInt(argv[i].slice("--port=".length), 10);
+  }
+  return 0;
+}
+
+function makeRunsHost(runsDir) {
+  return {
+    listRuns() {
+      try {
+        return fs.readdirSync(runsDir, { withFileTypes: true })
+          .filter((entry) => entry.isDirectory())
+          .map((entry) => entry.name)
+          .sort();
+      } catch {
+        return [];
+      }
+    },
+    readRunReport(id) {
+      const safe = String(id).replace(/[^A-Za-z0-9._-]/g, "");
+      if (!safe || safe !== String(id)) return undefined;
+      try {
+        const text = fs.readFileSync(path.join(runsDir, safe, "report.json"), "utf8");
+        const plain = JSON.parse(text);
+        // report.json uses plain keys. The viewer expects the internal
+        // slash-keyed document, so map the plain shape back.
+        const coverage = plain.coverage || {};
+        const catalog = plain.catalog || {};
+        return {
+          "report/version": plain.version,
+          "report/product": plain.product,
+          "report/engine": plain.engine,
+          "report/target": plain.target,
+          "report/started-at": plain["started-at"],
+          "report/method": plain.method,
+          "report/collection-state": plain.collection_state,
+          "report/coverage": {
+            "attempted-pages": coverage.attempted_pages,
+            "fetched-pages": coverage.fetched_pages,
+            "transport-failures": coverage.transport_failures,
+            "queued-unattempted": coverage.queued_unattempted,
+            "queue-drained": coverage.queue_drained,
+            "max-pages": coverage.max_pages,
+          },
+          "report/urls": plain.urls,
+          "report/limitations": plain.limitations,
+          "report/counts": plain.counts,
+          "report/total": plain.total,
+          "report/findings": plain.findings,
+          "report/catalog": { version: catalog.version, "last-updated": catalog.last_updated },
+        };
+      } catch {
+        return undefined;
+      }
+    },
+  };
+}
+
+function viewerHostAllowed(req, server) {
+  const host = String((req.headers && req.headers.host) || "").trim().toLowerCase();
+  const match = /^(127\.0\.0\.1|localhost)(?::(\d+))?$/.exec(host);
+  if (!match) return false;
+  const address = server.address();
+  if (address && typeof address === "object") {
+    if (match[2] !== String(address.port)) return false;
+  }
+  return true;
+}
+
+function startViewer(runsDir, port) {
+  const runsHost = makeRunsHost(runsDir);
+  const server = http.createServer((req, res) => {
+    if (!viewerHostAllowed(req, server)) {
+      res.writeHead(403, { "content-type": "text/plain; charset=utf-8" });
+      res.end("forbidden host");
+      return;
+    }
+    const rawUrl = req.url || "/";
+    const pathname = rawUrl.split("?")[0];
+    let outcome;
+    try {
+      outcome = lib.handleViewerRequest(runsHost, pathname);
+    } catch {
+      res.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
+      res.end("internal error");
+      return;
+    }
+    const status = outcome && Number.isInteger(outcome.status) ? outcome.status : 200;
+    const body = outcome && typeof outcome.body === "string" ? outcome.body : "";
+    res.writeHead(status, { "content-type": "text/html; charset=utf-8" });
+    res.end(body);
+  });
+  server.on("error", (error) => {
+    process.stderr.write("sting viewer: " + String(error && error.message ? error.message : error) + NL);
+    process.exit(1);
+  });
+  server.listen(port, "127.0.0.1");
+  return server;
+}
+
+const argv = process.argv.slice(2);
+const host = {
+  prompt: promptSync,
+  write(text) {
+    process.stdout.write(String(text));
+  },
+  appendApproval: appendApprovalRecord,
+  nowMs() {
+    return Date.now();
+  },
+  nowISO() {
+    return new Date().toISOString();
+  },
+  writeFile(filePath, content) {
+    const target = String(filePath);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, String(content), "utf8");
+  },
+  loadConfigText(filePath) {
+    try {
+      return fs.readFileSync(String(filePath), "utf8");
+    } catch {
+      return "";
+    }
+  },
+};
+
+try {
+  const result = lib.runMain(host, argv, transport, lib.catalogData());
+  if (result && result.error) {
+    process.stderr.write("sting: " + String(result.error) + NL);
+    process.exit(1);
+  }
+  if (result && result.mode === "serve") {
+    const server = startViewer(String(result["runs-dir"] || parseRunsDir(argv)), Number(result.port) || parseServePort(argv));
+    server.on("listening", () => {
+      const address = server.address();
+      const actualPort = address && typeof address === "object" ? address.port : result.port;
+      process.stdout.write("sting viewer listening on http://127.0.0.1:" + actualPort + "/" + NL);
+    });
+  }
+} catch (error) {
+  process.stderr.write("sting: " + String(error && error.message ? error.message : error) + NL);
+  process.exit(1);
+}

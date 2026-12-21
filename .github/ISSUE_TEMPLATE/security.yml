@@ -8,7 +8,7 @@ body:
       value: |
         Do not describe exploit details, customer data, live credentials, or third-party personal information in a public issue.
 
-        Use GitHub Private Vulnerability Reporting for this repository. The route is https://github.com/mithril-lang/mithril-scanner-oss/security/advisories/new until the scheduled rename to mithril-lang/sting completes, after which the same route applies under the sting name. See SECURITY.md for the full reporting policy.
+        Use GitHub Private Vulnerability Reporting for this repository. The route is https://github.com/mithril-lang/sting/security/advisories/new. See SECURITY.md for the full reporting policy.
 
         Exercise only systems you own or are explicitly authorized to test.
   - type: textarea

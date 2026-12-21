@@ -4,26 +4,38 @@ sting is a mith-only authorized web vulnerability scanner. The canonical impleme
 
 ## Install
 
-Run the bootstrapper. It downloads the latest GitHub release tarball for `mithril-lang/sting`, extracts it under the sting data directory, and puts a `sting` launcher on your PATH. The bootstrapper contains no scan logic and only execs the mith binary.
+The first release asset is `sting-release.tar.gz`. It contains `sting` (the executable launcher), `lib.mjs` (the compiled scanner), `main.mjs` (the generated host launcher), `LICENSE`, and `SHA256SUMS` at the archive root. The bootstrapper downloads it from the latest GitHub release for `mithril-lang/sting`, extracts it under the sting data directory, and puts a `sting` launcher on your PATH. The launcher runs `node main.mjs` from the extracted directory. Node 22 and `curl` must be on PATH.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/mithril-lang/sting/main/install.sh | bash
 sting --help
 ```
 
-Until the first GitHub release is published, build from source with the pinned upstream compiler. The pinned compiler revision is `7dd0db2e7dbf6b3e97c493d387c97a47cf068509` from `mithril-lang/mithril-lang`.
+Build from source with the pinned upstream compiler when you prefer to compile locally. The pinned compiler revision is `7dd0db2e7dbf6b3e97c493d387c97a47cf068509` from `mithril-lang/mithril-lang`.
 
 ```sh
 git clone https://github.com/mithril-lang/mithril-lang.git /tmp/mithril-lang
 git -C /tmp/mithril-lang fetch origin 7dd0db2e7dbf6b3e97c493d387c97a47cf068509
 git -C /tmp/mithril-lang checkout 7dd0db2e7dbf6b3e97c493d387c97a47cf068509
-PKG=$(mktemp -d)
-cp src/mith/*.mith "$PKG"/
-cp sting.pkg.mith "$PKG/pkg.mith"
-(cd "$PKG" && node /tmp/mithril-lang/bin/compiler/mithril-native-package.mjs pkg.mith --target js --output lib.mjs)
+bash scripts/build-release.sh
+mkdir -p /tmp/sting-installed && tar -xzf sting-release.tar.gz -C /tmp/sting-installed
+/tmp/sting-installed/sting --target https://example.test/app/
 ```
 
-HTTP transport is a mith host-function boundary declared in `src/mith/transport.mith`. The embedder supplies the transport functions. Tests use a loopback fixture transport defined in `test/mith/fixture_test.mith`. Set the `STING_TRANSPORT` environment variable to the embedder transport endpoint when your host requires one.
+`scripts/build-release.sh` compiles the package with the pinned compiler, stages `lib.mjs` with the host launcher template in `scripts/main.template.mjs`, writes `SHA256SUMS`, and packs `sting-release.tar.gz` reproducibly. Set `STING_COMPILER` to the path of `mithril-native-package.mjs` when the compiler lives outside the default locations.
+
+## Shipped transport
+
+The release artifact ships its own transport. Normal users need no embedder transport and no `STING_TRANSPORT` variable. `main.mjs` supplies the host and transport functions declared in `src/mith/transport.mith` and `src/mith/cli.mith`: synchronous GET requests through `curl`, approval-ledger reads and writes, config reads, report file writes, and the loopback viewer server.
+
+Transport behavior:
+
+- Only GET requests run. Any other method is refused before a network call.
+- Redirects are returned as-is. `curl` runs without `-L`, so a 3xx response reaches the scanner unchanged and a redirect never widens the approved scope. Cross-origin redirects are recorded, not fetched.
+- Each request times out after 15 seconds. Bodies are capped at 2 MiB. A failed request returns a synthetic 599 response with an empty body and a `sting-transport-error` header, so one bad page does not stop the crawl.
+- Approval resolution checks the ledger file on disk. Unknown approval ids never resolve, and a stored approval resolves only for its recorded mode, a page cap that fits the stored cap, and URLs inside the stored target.
+
+Tests use the loopback fixture transport defined in `test/mith/fixture_test.mith`. The wire behavior above is covered end to end by `scripts/wire-e2e.sh` against a real loopback HTTP server.
 
 ## First run (wizard)
 
@@ -38,7 +50,7 @@ The wizard asks, in order:
 3. Active-scan opt-in. The prompt defaults to off. Active probes run only when the operator opts in and the approval record covers `active` mode.
 4. Max pages. The default is 50. Valid values are 1 to 500.
 
-The confirmation records an approval through `appendApproval` in `src/mith/authorization.mith` before any probe runs. The run then shows live progress lines for the spider queue depth, checks running, findings as they appear, elapsed time, and remaining page budget. Use `--no-color` with plain-text output for pipes and logs.
+The confirmation appends one JSON line to the approval ledger before any probe runs. The ledger path defaults to `~/.config/sting/approvals.jsonl`. Set `STING_APPROVALS_FILE` to use a different file. Each line records `id`, `target`, `mode`, and `max-pages`. The run then shows live progress lines for the spider queue depth, checks running, findings as they appear, elapsed time, and remaining page budget. Use `--no-color` with plain-text output for pipes and logs.
 
 Outputs are written to the runs directory:
 
@@ -49,10 +61,11 @@ Outputs are written to the runs directory:
 ## Non-interactive runs (CI)
 
 ```sh
+printf '{"id":"appr-1","target":"https://example.test/app/","mode":"passive","max-pages":50}\n' >> ~/.config/sting/approvals.jsonl
 sting --target https://example.test/app/ --yes --approval-id appr-1 --config ./sting.mith --no-color
 ```
 
-`--yes` requires `--approval-id`. Without it the run returns `authorization-required` with the message that `--yes` requires `--approval-id` recorded in the approval ledger. Command-line values win over config file values.
+`--yes` requires `--approval-id`. Without it the run returns `authorization-required` and makes no network calls. The approval id must exist in the ledger file with a matching mode, a cap that covers `--max-pages`, and a target that covers `--target`. Wizard-created approvals already sit in the same file, so an id recorded by an interactive run resolves for a later `--yes` run against the same target. Command-line values win over config file values. When `--config` points at a missing file, the run continues with command-line and wizard values only.
 
 ## Flags
 
@@ -70,7 +83,7 @@ sting --target https://example.test/app/ --yes --approval-id appr-1 --config ./s
 
 ## Config
 
-User config lives at `~/.config/sting/config.mith`. It holds defaults for `target`, `max-pages`, and `active-allowed` in mith data form. Command-line flags win over config values. The transport endpoint is supplied by the embedder through the `STING_TRANSPORT` environment variable.
+User config lives at `~/.config/sting/config.mith`. It holds defaults for `target`, `max-pages`, and `active-allowed` in mith data form. Command-line flags win over config values. Pass `--config <path>` to load a file for one run; a missing file reads as empty config.
 
 Example config:
 
@@ -84,7 +97,7 @@ Example config:
 sting --serve --port 4317
 ```
 
-The viewer lists past runs from the runs directory and opens finding detail pages. It binds to loopback only, serves through a mith host-function boundary declared in `src/mith/viewer.mith`, and makes no remote authentication claim. Routes are `/` for the run list, `/runs/<id>` for a run, and `/runs/<id>/findings/<index>` for a finding. Unknown runs and out-of-range findings return 404.
+`--serve` returns the run directory and port to the launcher, which binds `127.0.0.1` and serves past runs through `handleViewerRequest` in `src/mith/viewer.mith`. Omit `--port` to let the operating system pick a free port; the launcher prints the loopback URL. Query strings are not part of the route, so `/runs/<id>?x=1` does not match. The viewer makes no remote authentication claim. Routes are `/` for the run list, `/runs/<id>` for a run, and `/runs/<id>/findings/<index>` for a finding. Unknown runs and out-of-range findings return 404.
 
 ## Regenerating artifacts and running tests
 
@@ -98,12 +111,15 @@ cp sting.pkg.mith "$PKG/pkg.mith"
 (cd "$PKG" && node /tmp/mithril-lang/bin/compiler/mithril-native-package.mjs pkg.mith --target js --output lib.mjs | tr -d '\000-\010\013-\037\177')
 for f in test/mith/*_test.mith; do b=$(basename "$f" .mith); node /tmp/mithril-lang/bin/compiler/mithril-native-js.mjs "$f" --target js --output "$TESTS/$b.mjs" | tr -d '\000-\010\013-\037\177'; done
 CI=true NO_COLOR=1 STING_LIB="$PKG/lib.mjs" STING_TEST_DIR="$TESTS" node test/mith/run_tests.mjs | tr -d '\000-\010\013-\037\177'
+bash scripts/check-release-drift.sh
+bash scripts/public-export-check.sh
+bash scripts/wire-e2e.sh
 ```
 
-Expect nine test files and a final `TOTAL passed=… failed=0` line. The CWE coverage gate runs inside `coverage_test` over the converted catalog with synthetic fixtures. Compiled `.mjs` artifacts must never be committed. The drift check fails when the generated registry or the README capability numbers drift from the ontology records in `src/mith/ontology.mith`.
+Expect nine test files and a final `TOTAL passed=… failed=0` line. The CWE coverage gate runs inside `coverage_test` over the converted catalog with synthetic fixtures. `scripts/check-release-drift.sh` rebuilds `lib.mjs` through the release path and fails on byte drift, missing required imports, or missing public exports. `scripts/wire-e2e.sh` runs the built launcher against a real loopback server. Compiled `.mjs` artifacts must never be committed; the only tracked `.mjs` files are the test loader and the host launcher template.
 
 ## Troubleshooting
 
 - `authorization-required` — no valid approval record covers the target, mode, and page cap, or `--yes` was given without `--approval-id`. Record approval through the wizard confirmation or an approval ledger file, then retry.
-- Transport unreachable — the embedder-supplied host transport could not reach the target. Check the target URL, the `STING_TRANSPORT` endpoint, and loopback or network reachability, then retry.
+- Transport unreachable — check the target URL and loopback or network reachability, then retry. Failed requests record a 599 response for that page and the crawl continues with other queued pages.
 - Page cap reached — the run reports `collection-state` as capped rather than complete. Raise `--max-pages` only under the same recorded approval.

@@ -46,3 +46,7 @@ jobs:
         run: |
           set -euo pipefail
           STING_TEST_DIR="$RUNNER_TEMP/sting-tests" STING_LIB="$RUNNER_TEMP/sting-pkg/lib.mjs" node "$RUNNER_TEMP/sting-tests/run_tests.mjs" | tr -d '\000-\010\013-\037\177'
+      - name: Release drift check
+        run: |
+          set -euo pipefail
+          STING_COMPILER="$RUNNER_TEMP/mithril-lang/bin/compiler/mithril-native-package.mjs" bash scripts/check-release-drift.sh | tr -d '\000-\010\013-\037\177'
