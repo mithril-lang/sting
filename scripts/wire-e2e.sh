@@ -19,6 +19,7 @@ import http.server
 import sys
 
 COUNT_FILE = sys.argv[1] if len(sys.argv) > 1 else ""
+PATHS_FILE = sys.argv[2] if len(sys.argv) > 2 else ""
 
 def bump():
     if not COUNT_FILE:
@@ -30,6 +31,16 @@ def bump():
         n = 0
     with open(COUNT_FILE, "w") as fh:
         fh.write(str(n + 1))
+
+
+def record_path(path):
+    if not PATHS_FILE:
+        return
+    try:
+        with open(PATHS_FILE, "a") as fh:
+            fh.write(path + "\n")
+    except Exception:
+        pass
 
 CLEAN = {
     "content-type": "text/html; charset=utf-8",
@@ -44,6 +55,7 @@ CLEAN = {
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         bump()
+        record_path(self.path)
         if self.path == "/":
             body = b'<html><body><a href="/vuln">v</a><form action="/echo"><input name="q"></form></body></html>'
             self.reply(200, CLEAN, body)
@@ -57,6 +69,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif self.path == "/echo":
             body = b"SQL syntax error: You have an error in your SQL syntax"
             self.reply(200, {"content-type": "text/html"}, body)
+        elif self.path == "/app/":
+            body = b'<html><body><a href="/app/next">n</a><a href="/other">o</a><a href="/">r</a></body></html>'
+            self.reply(200, CLEAN, body)
+        elif self.path == "/app/next":
+            body = b'<html><body>next</body></html>'
+            self.reply(200, CLEAN, body)
+        elif self.path == "/other":
+            body = b'<html><body>outside path fixture</body></html>'
+            self.reply(200, CLEAN, body)
         else:
             self.reply(404, {"content-type": "text/plain"}, b"not found")
 
@@ -78,7 +99,8 @@ server.serve_forever()
 PYEOF
 
 printf '0' > "$BASE/hits.txt"
-python3 "$BASE/srv.py" "$BASE/hits.txt" > "$BASE/port.txt" 2> "$BASE/srv.log" &
+printf '' > "$BASE/paths.txt"
+python3 "$BASE/srv.py" "$BASE/hits.txt" "$BASE/paths.txt" > "$BASE/port.txt" 2> "$BASE/srv.log" &
 SRV_PID=$!
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
   [ -s "$BASE/port.txt" ] && break
@@ -154,6 +176,35 @@ if [ -z "$VIEWER_PORT" ]; then echo "FAIL case4: viewer port not found"; FAIL=1;
 fi
 kill "$VIEWER_PID" 2>/dev/null
 wait "$VIEWER_PID" 2>/dev/null
+
+# Case 5: path-target spider skips out-of-path candidates without fetching them.
+count_path() { grep -c -x "$1" "$BASE/paths.txt" 2>/dev/null || true; }
+other_before=$(count_path "/other")
+root_before=$(count_path "/")
+next_before=$(count_path "/app/next")
+app_before=$(count_path "/app/")
+seeded_path="appr-path-1"
+printf '{"id":"%s","target":"%s","mode":"passive","max-pages":50}\n' "$seeded_path" "http://127.0.0.1:$PORT/app/" > "$BASE/seeded-path.jsonl"
+mkdir -p "$BASE/case5"
+STING_APPROVALS_FILE="$BASE/seeded-path.jsonl" "$LAUNCHER" --target "http://127.0.0.1:$PORT/app/" --yes --approval-id "$seeded_path" --runs-dir "$BASE/case5/runs" > "$BASE/case5/stdout.txt" 2> "$BASE/case5/stderr.txt"
+code5=$?
+echo "case5 path-target exit: $code5"
+other_after=$(count_path "/other")
+root_after=$(count_path "/")
+next_after=$(count_path "/app/next")
+app_after=$(count_path "/app/")
+echo "case5 path hits: app=$app_before->$app_after next=$next_before->$next_after other=$other_before->$other_after root=$root_before->$root_after"
+if [ "$code5" != "0" ]; then echo "FAIL case5: exit code"; FAIL=1; cat "$BASE/case5/stderr.txt"; fi
+runs5=$(find "$BASE/case5/runs" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -1)
+if [ -z "$runs5" ]; then echo "FAIL case5: no run dir"; FAIL=1; else
+  for f in report.json report.html scan.json; do
+    if [ -f "$runs5/$f" ]; then note "case5 file present: $f"; else echo "FAIL case5: missing $f"; FAIL=1; fi
+  done
+fi
+if [ "$app_after" -gt "$app_before" ]; then note "case5 seed path fetched"; else echo "FAIL case5: seed not fetched"; FAIL=1; fi
+if [ "$next_after" -gt "$next_before" ]; then note "case5 in-path link fetched"; else echo "FAIL case5: in-path link not fetched"; FAIL=1; fi
+if [ "$other_after" = "$other_before" ]; then note "case5 out-of-path link not fetched"; else echo "FAIL case5: out-of-path link fetched"; FAIL=1; fi
+if [ "$root_after" = "$root_before" ]; then note "case5 root link not fetched"; else echo "FAIL case5: root link fetched"; FAIL=1; fi
 
 if [ "$FAIL" -ne 0 ]; then echo "E2E RESULT: FAIL"; exit 1; fi
 echo "E2E RESULT: PASS"
