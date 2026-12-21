@@ -45,8 +45,65 @@ jobs:
           else
             TAG="v${GITHUB_SHA::7}"
           fi
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" sting-release.tar.gz --clobber
-          else
-            gh release create "$TAG" sting-release.tar.gz --title "$TAG" --generate-notes --target "$GITHUB_SHA"
+          API="https://api.github.com/repos/$GITHUB_REPOSITORY"
+          TAG_ENC=$(printf '%s' "$TAG" | sed 's/%/%25/g; s|/|%2F|g; s/?/%3F/g; s/#/%23/g; s/ /%20/g')
+          ASSET_NAME="sting-release.tar.gz"
+          short() { printf '%s' "$1" | tr -d '\000-\010\013-\037\177' | head -c 400; }
+          fail() {
+            echo "publish: $1" >&2
+            if [ -n "${2:-}" ]; then
+              short "$2" >&2 || true
+              echo >&2
+            fi
+            exit 1
+          }
+          lookup=$(curl -sS -w '\n%{http_code}' -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" "$API/releases/tags/$TAG_ENC") || fail "release lookup request failed"
+          code=$(printf '%s' "$lookup" | tail -n 1)
+          rbody=$(printf '%s' "$lookup" | sed '$d')
+          if [ "$code" = "404" ]; then
+            payload=$(mktemp)
+            trap 'rm -f "$payload"' EXIT
+            printf '{"tag_name":"%s","name":"%s","target_commitish":"%s","generate_release_notes":true}' "$TAG" "$TAG" "$GITHUB_SHA" > "$payload"
+            created=$(curl -sS -w '\n%{http_code}' -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" -H "Content-Type: application/json" --data @"$payload" "$API/releases") || fail "release create request failed"
+            code=$(printf '%s' "$created" | tail -n 1)
+            rbody=$(printf '%s' "$created" | sed '$d')
+            case "$code" in
+              2*) ;;
+              *) fail "create release failed (HTTP $code)" "$rbody" ;;
+            esac
+          elif [ "$code" != "200" ]; then
+            fail "release lookup failed (HTTP $code)" "$rbody"
           fi
+          parse_field() { node -e 'const fs=require("fs");let j=null;try{j=JSON.parse(fs.readFileSync(0,"utf8"))}catch(e){}console.log(j&&j[process.argv[1]]!=null?j[process.argv[1]]:"")' "$1"; }
+          RELEASE_ID=$(printf '%s' "$rbody" | parse_field id)
+          UPLOAD_URL=$(printf '%s' "$rbody" | parse_field upload_url)
+          if [ -z "$RELEASE_ID" ] || [ -z "$UPLOAD_URL" ]; then
+            fail "could not parse release response" "$rbody"
+          fi
+          UPLOAD_URL=$(printf '%s' "$UPLOAD_URL" | sed 's/{.*$//')
+          if [ "$code" = "200" ]; then
+            assets_resp=$(curl -sS -w '\n%{http_code}' -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" "$API/releases/$RELEASE_ID/assets") || fail "list assets request failed"
+            acode=$(printf '%s' "$assets_resp" | tail -n 1)
+            abody=$(printf '%s' "$assets_resp" | sed '$d')
+            if [ "$acode" != "200" ]; then
+              fail "list assets failed (HTTP $acode)" "$abody"
+            fi
+            EXISTING_ASSET_ID=$(printf '%s' "$abody" | ASSET_NAME="$ASSET_NAME" node -e 'const fs=require("fs");let a=null;try{a=JSON.parse(fs.readFileSync(0,"utf8"))}catch(e){}const m=(Array.isArray(a)?a:[]).find(x=>x.name===process.env.ASSET_NAME);console.log(m?m.id:"")')
+            if [ -n "$EXISTING_ASSET_ID" ]; then
+              del_resp=$(curl -sS -w '\n%{http_code}' -X DELETE -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" "$API/releases/assets/$EXISTING_ASSET_ID") || fail "delete asset request failed"
+              dcode=$(printf '%s' "$del_resp" | tail -n 1)
+              dbody=$(printf '%s' "$del_resp" | sed '$d')
+              case "$dcode" in
+                204) ;;
+                *) fail "delete existing asset failed (HTTP $dcode)" "$dbody" ;;
+              esac
+            fi
+          fi
+          upload_resp=$(curl -sS -w '\n%{http_code}' -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" -H "Content-Type: application/gzip" --data-binary @"$ASSET_NAME" "$UPLOAD_URL?name=$ASSET_NAME") || fail "asset upload request failed"
+          upcode=$(printf '%s' "$upload_resp" | tail -n 1)
+          ubody=$(printf '%s' "$upload_resp" | sed '$d')
+          case "$upcode" in
+            2*) ;;
+            *) fail "asset upload failed (HTTP $upcode)" "$ubody" ;;
+          esac
+          echo "published $ASSET_NAME to release $TAG"
