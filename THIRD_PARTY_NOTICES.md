@@ -1,6 +1,6 @@
 # Third-party notices
 
-sting is distributed under the Apache License, Version 2.0. See [LICENSE](LICENSE).
+Sting is distributed under the Apache License, Version 2.0. See [LICENSE](LICENSE).
 
 No third-party runtime components are bundled in this tree. The scanner implementation, rule registry, CWE matrix, and catalog data in `src/mith/` were written for this repository and converted once from the previous EDN data records, which are no longer shipped.
 

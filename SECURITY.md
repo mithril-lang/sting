@@ -14,6 +14,6 @@ The maintainers will acknowledge the report, triage impact, coordinate a fix and
 
 ## Scanner safety boundary
 
-sting is a defensive DAST tool for explicitly authorized assets. It requires a current approval-ledger record before a scan and before any active probe. Inventory data is never authorization.
+Sting is a defensive DAST tool for explicitly authorized assets. It requires a current approval-ledger record before a scan and before any active probe. Inventory data is never authorization.
 
 The current product is a bounded passive/active scanner, not OWASP ZAP and not a certification service. See [docs/public-scope.md](docs/public-scope.md) for the supported surface and known limitations.

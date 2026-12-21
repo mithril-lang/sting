@@ -1,10 +1,10 @@
 # Usage
 
-sting is a mith-only authorized web vulnerability scanner. The canonical implementation is `.mith` in `src/mith/` and `test/mith/`. Compiled `.mjs` artifacts are generated to a temporary directory with the pinned upstream compiler and are never committed. The only tracked `.mjs` file is `test/mith/run_tests.mjs`, a generated-artifact loader with a regeneration header and no scan logic.
+Sting is a mith-only authorized web vulnerability scanner. The canonical implementation is `.mith` in `src/mith/` and `test/mith/`. Compiled `.mjs` artifacts are generated to a temporary directory with the pinned upstream compiler and are never committed. The only tracked `.mjs` file is `test/mith/run_tests.mjs`, a generated-artifact loader with a regeneration header and no scan logic.
 
 ## Install
 
-The first release asset is `sting-release.tar.gz`. It contains `sting` (the executable launcher), `lib.mjs` (the compiled scanner), `main.mjs` (the generated host launcher), `LICENSE`, and `SHA256SUMS` at the archive root. The bootstrapper downloads it from the latest GitHub release for `mithril-lang/sting`, extracts it under the sting data directory, and puts a `sting` launcher on your PATH. The launcher runs `node main.mjs` from the extracted directory. Node 22 and `curl` must be on PATH.
+The first release asset is `sting-release.tar.gz`. It contains `sting` (the executable launcher), `lib.mjs` (the compiled scanner), `main.mjs` (the generated host launcher), `LICENSE`, and `SHA256SUMS` at the archive root. The bootstrapper downloads it from the latest GitHub release for `mithril-lang/sting`, extracts it under the Sting data directory, and puts a `sting` launcher on your PATH. The launcher runs `node main.mjs` from the extracted directory. Node 22 and `curl` must be on PATH.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/mithril-lang/sting/main/install.sh | bash
@@ -74,7 +74,7 @@ sting --target https://example.test/app/ --yes --approval-id appr-1 --config ./s
 | `--target <url>` | Authorized target URL. The wizard asks when omitted. |
 | `--yes` | Non-interactive mode. Requires `--approval-id`. |
 | `--approval-id <id>` | Approval ledger record covering target, mode, and page cap. |
-| `--config <path>` | Load a sting config file in mith data form. |
+| `--config <path>` | Load a Sting config file in mith data form. |
 | `--active` | Opt in to active probes, only with a recorded `active` approval. |
 | `--max-pages <n>` | Page cap, 1 to 500. Default 50. |
 | `--runs-dir <path>` | Runs directory. Default `runs`. |
