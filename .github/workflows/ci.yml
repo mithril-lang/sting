@@ -10,13 +10,15 @@ permissions:
 
 jobs:
   mith:
-    runs-on: ubuntu-24.04
+    runs-on: mithril-bakeoff-o4-8
     env:
       CI: "true"
       NO_COLOR: "1"
       UPSTREAM_SHA: "7dd0db2e7dbf6b3e97c493d387c97a47cf068509"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d682002 # v4
         with:
           node-version: "22"
