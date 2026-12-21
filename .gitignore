@@ -1,5 +1,6 @@
 runs/
 *.mjs
 !test/mith/run_tests.mjs
+!scripts/main.template.mjs
 __pycache__/
 *.pyc

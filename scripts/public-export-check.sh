@@ -8,17 +8,24 @@ cd "$(dirname "$0")/.."
 fail=0
 
 # 1. Forbidden implementation languages in the shipped tree.
-#    Allowed shell: install.sh, scripts/public-export-check.sh.
+#    Allowed shell: install.sh, scripts/public-export-check.sh,
+#    scripts/build-release.sh, scripts/check-release-drift.sh,
+#    scripts/wire-e2e.sh. The generated host launcher template
+#    scripts/main.template.mjs is host glue with no scan logic; the scanner
+#    stays in .mith and the template is exempted by basename below.
 #    The test loader test/mith/run_tests.mjs is a generated-artifact loader
 #    (header states regeneration); it contains no scan logic.
-if find . -path './.git' -prune -o -type f \( -name '*.py' -o -name '*.js' -o -name '*.ts' -o -name '*.mts' -o -name '*.cljc' -o -name '*.clj' -o -name '*.edn' -o -name '*.jar' -o -name '*.class' -o -name '*.wasm' -o -name '*.so' -o -name '*.dylib' -o -name '*.exe' \) -print | grep -v '^./test/mith/run_tests.mjs$' | grep -q .; then
+forbidden=$(find . -path './.git' -prune -o -type f \( -name '*.py' -o -name '*.js' -o -name '*.ts' -o -name '*.mts' -o -name '*.cljc' -o -name '*.clj' -o -name '*.edn' -o -name '*.jar' -o -name '*.class' -o -name '*.wasm' -o -name '*.so' -o -name '*.dylib' -o -name '*.exe' \) -print | grep -v '^./test/mith/run_tests.mjs$' | grep -v '^./scripts/main.template.mjs$' || true)
+if [ -n "$forbidden" ]; then
   echo "FAIL: forbidden implementation or binary file in tree" >&2
-  find . -path './.git' -prune -o -type f \( -name '*.py' -o -name '*.js' -o -name '*.ts' -o -name '*.mts' -o -name '*.cljc' -o -name '*.clj' -o -name '*.edn' -o -name '*.jar' -o -name '*.class' -o -name '*.wasm' -o -name '*.so' -o -name '*.dylib' -o -name '*.exe' \) -print | grep -v '^./test/mith/run_tests.mjs$' >&2
+  printf '%s\n' "$forbidden" >&2
   fail=1
 fi
 
 # 2. Compiled .mjs artifacts must not be committed (except the loader).
-if git ls-files '*.mjs' | grep -vx 'test/mith/run_tests.mjs' | grep -q .; then
+#    The host launcher template is not a compiled artifact; it is tracked
+#    source glue and is exempted here by exact path.
+if git ls-files '*.mjs' | grep -vx 'test/mith/run_tests.mjs' | grep -vx 'scripts/main.template.mjs' | grep -q .; then
   echo "FAIL: compiled .mjs artifact tracked" >&2
   git ls-files '*.mjs' >&2
   fail=1
