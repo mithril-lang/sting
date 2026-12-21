@@ -48,5 +48,5 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" sting-release.tar.gz --clobber
           else
-            gh release create "$TAG" sting-release.tar.gz --title "$TAG" --generate-notes
+            gh release create "$TAG" sting-release.tar.gz --title "$TAG" --generate-notes --target "$GITHUB_SHA"
           fi

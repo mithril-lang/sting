@@ -40,15 +40,21 @@ if [ "$plain_sum" != "$staging_sum" ]; then
   echo "FAIL: release lib.mjs drifted from plain compile" >&2
   exit 1
 fi
+grants_line=$(grep '__mithril_package_public=instantiateMithrilNativePackage' "$WORK/plain/lib.mjs" | head -1)
+if [ -z "$grants_line" ]; then
+  echo "FAIL: required-imports grants line not found in lib.mjs" >&2
+  exit 1
+fi
 for name in Array Error JSON Number Object RegExp String URL decodeURIComponent; do
-  if ! grep -q "\"$name\"" "$WORK/plain/lib.mjs"; then
-    echo "FAIL: required import $name not referenced in lib.mjs" >&2
+  needle="get [\"$name\"]"
+  if ! printf '%s' "$grants_line" | grep -qF "$needle"; then
+    echo "FAIL: required import $name missing from grants line in lib.mjs" >&2
     exit 1
   fi
 done
 
 fail=0
-for exported in runMain scan spider activeScan route catalogData; do
+for exported in runMain scan spider activeScan route catalogData handleViewerRequest; do
   if ! grep -q "as \"$exported\"" "$WORK/plain/lib.mjs"; then
     echo "FAIL: public export $exported missing" >&2
     fail=1

@@ -16,6 +16,20 @@ trap cleanup EXIT
 
 cat > "$BASE/srv.py" <<'PYEOF'
 import http.server
+import sys
+
+COUNT_FILE = sys.argv[1] if len(sys.argv) > 1 else ""
+
+def bump():
+    if not COUNT_FILE:
+        return
+    try:
+        with open(COUNT_FILE) as fh:
+            n = int(fh.read().strip() or "0")
+    except Exception:
+        n = 0
+    with open(COUNT_FILE, "w") as fh:
+        fh.write(str(n + 1))
 
 CLEAN = {
     "content-type": "text/html; charset=utf-8",
@@ -29,6 +43,7 @@ CLEAN = {
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
+        bump()
         if self.path == "/":
             body = b'<html><body><a href="/vuln">v</a><form action="/echo"><input name="q"></form></body></html>'
             self.reply(200, CLEAN, body)
@@ -54,14 +69,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def log_message(self, *args):
-        pass
+        sys.stderr.write("%s - %s\n" % (self.address_string(), args[0] % args[1:]))
+        sys.stderr.flush()
 
 server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
 print(server.server_address[1], flush=True)
 server.serve_forever()
 PYEOF
 
-python3 "$BASE/srv.py" > "$BASE/port.txt" 2> "$BASE/srv.log" &
+printf '0' > "$BASE/hits.txt"
+python3 "$BASE/srv.py" "$BASE/hits.txt" > "$BASE/port.txt" 2> "$BASE/srv.log" &
 SRV_PID=$!
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
   [ -s "$BASE/port.txt" ] && break
@@ -103,13 +120,21 @@ mkdir -p "$BASE/case2"
 STING_APPROVALS_FILE="$BASE/seeded.jsonl" "$LAUNCHER" --target "$TARGET" --yes --approval-id "$seeded" --runs-dir "$BASE/case2/runs" > "$BASE/case2/stdout.txt" 2> "$BASE/case2/stderr.txt"
 code2=$?
 echo "case2 seeded-ledger exit: $code2"
-if [ -d "$BASE/case2/runs" ] && find "$BASE/case2/runs" -name report.json | grep -q .; then note "case2 report.json present"; else echo "FAIL case2: no report.json"; FAIL=1; fi
+report2=$(find "$BASE/case2/runs" -name report.json 2>/dev/null | head -1)
+if [ -n "$report2" ] && [ -f "$report2" ]; then note "case2 report.json present"; else echo "FAIL case2: no report.json"; FAIL=1; fi
+if [ -n "$report2" ] && [ -f "$report2" ]; then
+  if python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert d.get('product')=='sting', d.get('product'); assert len(d.get('findings') or [])>=1, 'no findings'; print('product=' + str(d.get('product')) + ' findings=' + str(len(d.get('findings') or [])))" "$report2"; then note "case2 report product sting with findings"; else echo "FAIL case2: report product/findings assert"; FAIL=1; fi
+fi
 
 # Case 3: --yes without approval-id returns authorization-required, no scan.
+hits_before=$(cat "$BASE/hits.txt" 2>/dev/null || echo 0)
 mkdir -p "$BASE/case3"
 STING_APPROVALS_FILE="$BASE/case3/approvals.jsonl" "$LAUNCHER" --target "$TARGET" --yes --runs-dir "$BASE/case3/runs" > "$BASE/case3/stdout.txt" 2> "$BASE/case3/stderr.txt"
 code3=$?
 echo "case3 unauthorized exit: $code3"
+hits_after=$(cat "$BASE/hits.txt" 2>/dev/null || echo 0)
+echo "case3 server hits before=$hits_before after=$hits_after delta=$((hits_after - hits_before))"
+if [ "$hits_after" = "$hits_before" ]; then note "case3 zero network hits"; else echo "FAIL case3: expected zero network hits, delta=$((hits_after - hits_before))"; FAIL=1; fi
 if grep -q "authorization-required" "$BASE/case3/stderr.txt"; then note "case3 authorization-required on stderr"; else echo "FAIL case3: no authorization-required"; cat "$BASE/case3/stderr.txt"; FAIL=1; fi
 if [ -e "$BASE/case3/runs" ] && find "$BASE/case3/runs" -name report.json | grep -q .; then echo "FAIL case3: report written"; FAIL=1; else note "case3 no report written"; fi
 

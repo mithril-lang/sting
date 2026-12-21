@@ -2,8 +2,11 @@
 # Build the sting release tarball. Thin shell only: compile the .mith package
 # with the pinned upstream compiler, stage the generated lib.mjs with the
 # host launcher template, and pack a reproducible tarball at the archive root.
-# Determinism: tar entries are sorted, owners are pinned, and mtimes are
-# fixed, so the same commit produces the same tarball bytes.
+# Determinism: entry order comes from .filelist, mtimes are fixed (TZ=UTC
+# touch), and gzip runs with -n, so consecutive builds of the same commit
+# produce the same tarball bytes. Owners are not pinned by the tar flags
+# used here, which keeps the script working with both GNU tar and macOS
+# bsdtar.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -48,7 +51,7 @@ OUT=${STING_RELEASE_OUT:-"$ROOT/sting-release.tar.gz"}
 mkdir -p "$(dirname "$OUT")"
 export COPYFILE_DISABLE=1
 printf '%s\n' sting lib.mjs main.mjs LICENSE SHA256SUMS > "$STAGE/.filelist"
-touch -t 200001010000 "$STAGE/sting" "$STAGE/lib.mjs" "$STAGE/main.mjs" "$STAGE/LICENSE" "$STAGE/SHA256SUMS"
+TZ=UTC touch -t 200001010000 "$STAGE/sting" "$STAGE/lib.mjs" "$STAGE/main.mjs" "$STAGE/LICENSE" "$STAGE/SHA256SUMS"
 tar -cf "$STAGE/archive.tar" -C "$STAGE" -T "$STAGE/.filelist"
 gzip -n -c "$STAGE/archive.tar" > "$OUT"
 echo "built $OUT"
