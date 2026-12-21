@@ -11,6 +11,10 @@
 // scanner unchanged and no approved scope is ever widened by following a
 // redirect to another origin.
 //
+// LLM (BYOK): llmChat posts to the configured base/chat/completions endpoint
+// via curl. The API key is read by the host from a named environment variable,
+// written only to a 0600 header file removed after the call, and never appears
+// in curl argv, stdout, stderr, reports, or scan.json.
 // Failure policy: a transport failure (timeout, size cap, unreachable host,
 // or curl error) returns a synthetic 599 response with an empty body and a
 // sting-transport-error header. The scanner records that response and keeps
@@ -111,6 +115,120 @@ function urlInsideAsset(url, asset) {
   return false;
 }
 
+
+function llmEnv() {
+  const out = {};
+  for (const name of ["STING_LLM_PROVIDER", "STING_LLM_MODEL", "STING_LLM_BASE_URL", "STING_LLM_API_KEY_ENV"]) {
+    const value = process.env[name];
+    if (typeof value === "string" && value.trim() !== "") out[name] = value;
+  }
+  const provider = out.STING_LLM_PROVIDER;
+  const model = out.STING_LLM_MODEL;
+  const baseUrl = out.STING_LLM_BASE_URL;
+  if (provider === undefined && model === undefined && baseUrl === undefined) return out;
+  const lower = (v) => String(v || "").trim().toLowerCase();
+  const picked = {};
+  if (provider !== undefined) picked["llm-provider"] = lower(provider);
+  if (model !== undefined) picked["llm-model"] = String(model).trim();
+  if (baseUrl !== undefined) picked["llm-base-url"] = String(baseUrl).trim();
+  const keyEnv = out.STING_LLM_API_KEY_ENV;
+  const lowerProvider = lower(provider);
+  if (typeof keyEnv === "string" && keyEnv.trim() !== "") {
+    picked["llm-api-key-env"] = String(keyEnv).trim();
+  } else if (typeof process.env.STING_LLM_API_KEY === "string" && process.env.STING_LLM_API_KEY.trim() !== "") {
+    picked["llm-api-key-env"] = "STING_LLM_API_KEY";
+  } else if (lowerProvider === "openrouter" && typeof process.env.OPENROUTER_API_KEY === "string" && process.env.OPENROUTER_API_KEY.trim() !== "") {
+    picked["llm-api-key-env"] = "OPENROUTER_API_KEY";
+  }
+  return picked;
+}
+
+function llmKeyPresent() {
+  const out = {};
+  for (const name of ["STING_LLM_PROVIDER", "STING_LLM_MODEL", "STING_LLM_BASE_URL", "STING_LLM_API_KEY_ENV", "STING_LLM_API_KEY", "OPENROUTER_API_KEY"]) {
+    const value = process.env[name];
+    if (typeof value === "string" && value.trim() !== "") out[name] = true;
+  }
+  return out;
+}
+
+function llmChatHost(request) {
+  const fail = (code) => ({ status: 599, headers: { "sting-llm-error": code }, body: "", "llm-error": code });
+  if (!request || typeof request !== "object") return fail("llm-unavailable");
+  const provider = String(request.provider || "").trim().toLowerCase();
+  const model = String(request.model || "").trim();
+  const baseUrl = String(request["base-url"] || "").trim();
+  const keyEnvName = String(request["api-key-env"] || "").trim();
+  if (!provider || !model || !baseUrl || !keyEnvName) return fail("llm-config-invalid");
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(keyEnvName)) return fail("llm-config-invalid");
+  const apiKey = process.env[keyEnvName];
+  if (typeof apiKey !== "string" || apiKey.trim() === "") return fail("llm-key-missing");
+  let url;
+  try {
+    const parsed = new URL(baseUrl);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return fail("llm-config-invalid");
+    url = parsed.href.replace(/\/+$/, "") + "/chat/completions";
+  } catch {
+    return fail("llm-config-invalid");
+  }
+  let payload;
+  try {
+    payload = JSON.stringify({ model, messages: Array.isArray(request.messages) ? request.messages : [] });
+  } catch {
+    return fail("llm-config-invalid");
+  }
+  const headersToSend = {};
+  const extra = request.headers && typeof request.headers === "object" ? request.headers : {};
+  for (const key of Object.keys(extra)) {
+    if (key === "Authorization") continue;
+    if (typeof extra[key] === "string") headersToSend[key] = extra[key];
+  }
+  if (provider === "openrouter") {
+    if (!headersToSend["HTTP-Referer"]) headersToSend["HTTP-Referer"] = "https://mithril.fund";
+    if (!headersToSend["X-OpenRouter-Title"]) headersToSend["X-OpenRouter-Title"] = "Mithril Agent - Sting";
+    if (!headersToSend["X-OpenRouter-Categories"]) headersToSend["X-OpenRouter-Categories"] = "cli-agent,security";
+    const visibility = process.env.STING_LLM_APP_VISIBILITY;
+    if (typeof visibility === "string" && visibility.trim() !== "") {
+      headersToSend["X-OpenRouter-App-Visibility"] = visibility.trim();
+    }
+  }
+  const headerLines = ["Content-Type: application/json", "Authorization: Bearer " + apiKey, ...Object.entries(headersToSend).map(([k, v]) => k + ": " + v)];
+  const tmpFile = path.join(os.tmpdir(), "sting-llm-" + process.pid + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10) + ".hdr");
+  try {
+    fs.writeFileSync(tmpFile, headerLines.join(NL) + NL, { encoding: "utf8", mode: 0o600 });
+    try { fs.chmodSync(tmpFile, 0o600); } catch {}
+  } catch {
+    return fail("llm-unavailable");
+  }
+  const args = ["-q", "-sS", "--max-redirs", "0", "--proto", "=http,https", "--proto-redir", "=http,https", "--max-time", String(REQUEST_TIMEOUT_SECONDS), "--max-filesize", String(MAX_BODY_BYTES), "-X", "POST", "-H", "@" + tmpFile, "--data-binary", payload, "-D", "-", "-o", "-", "-w", NL + "__sting_status__:%{http_code}", "--", url];
+  let result;
+  try {
+    result = spawnSync("curl", args, { encoding: "utf8", maxBuffer: MAX_BODY_BYTES * 4 + 1024 * 1024 });
+  } finally {
+    try { fs.unlinkSync(tmpFile); } catch {}
+  }
+  if (!result || result.error || result.status !== 0) return fail("llm-unavailable");
+  const stdout = String(result.stdout || "");
+  const marker = NL + "__sting_status__:";
+  const markerIndex = stdout.lastIndexOf(marker);
+  if (markerIndex < 0) return fail("llm-unavailable");
+  const status = Number.parseInt(stdout.slice(markerIndex + marker.length).trim(), 10);
+  const headAndBody = stdout.slice(0, markerIndex);
+  const headerEnd = headAndBody.indexOf(CRNL + CRNL);
+  const bodyStart = headerEnd >= 0 ? headerEnd + 4 : 0;
+  const headers = {};
+  if (headerEnd >= 0) {
+    for (const line of headAndBody.slice(0, headerEnd).split(CRNL)) {
+      const colon = line.indexOf(":");
+      if (colon <= 0) continue;
+      headers[line.slice(0, colon).trim().toLowerCase()] = line.slice(colon + 1).trim();
+    }
+  }
+  let body = headAndBody.slice(bodyStart);
+  if (body.length > MAX_BODY_BYTES) body = body.slice(0, MAX_BODY_BYTES);
+  return { status, headers, body };
+}
+
 const transport = {
   resolveApproval(id, url, mode, maxPages) {
     const record = readApprovals().find((entry) => entry && entry.id === id);
@@ -202,6 +320,7 @@ const transport = {
     if (body.length > MAX_BODY_BYTES) body = body.slice(0, MAX_BODY_BYTES);
     return { status, headers, body };
   },
+  llmChat: llmChatHost,
 };
 
 let stdinLeftover = "";
@@ -372,6 +491,8 @@ const host = {
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(target, String(content), "utf8");
   },
+  llmEnv,
+  llmKeyPresent,
   loadConfigText(filePath) {
     try {
       return fs.readFileSync(String(filePath), "utf8");

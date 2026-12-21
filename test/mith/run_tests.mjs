@@ -38,7 +38,7 @@ function exactGrants(file, mod) {
   return g;
 }
 
-const order = ['core_test.mjs', 'authorization_test.mjs', 'risk_catalog_test.mjs', 'spider_test.mjs', 'passive_test.mjs', 'active_test.mjs', 'scan_e2e_test.mjs', 'coverage_test.mjs', 'html_viewer_test.mjs'];
+const order = ['core_test.mjs', 'authorization_test.mjs', 'risk_catalog_test.mjs', 'spider_test.mjs', 'passive_test.mjs', 'active_test.mjs', 'scan_e2e_test.mjs', 'coverage_test.mjs', 'html_viewer_test.mjs', 'llm_config_test.mjs'];
 let totalPassed = 0, totalFailed = 0;
 for (const file of order) {
   const mod = await import(testDir + '/' + file);
