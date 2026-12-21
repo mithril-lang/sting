@@ -27,7 +27,7 @@ function grantsForFile(file) {
 function exactGrants(file, mod) {
   const src = readFileSync(testDir + '/' + file, 'utf8');
   const idx = src.indexOf('__mithril_native_keys.length!==');
-  const seg = idx >= 0 ? src.slice(idx, idx + 800) : '';
+  const seg = idx >= 0 ? src.slice(idx, idx + 520) : '';
   const names = [...seg.matchAll(/"([A-Za-z][A-Za-z0-9_]*)"/g)].map(x => x[1]);
   const g = {};
   for (const k of names) {
@@ -38,7 +38,7 @@ function exactGrants(file, mod) {
   return g;
 }
 
-const order = ['core_test.mjs', 'authorization_test.mjs', 'risk_catalog_test.mjs', 'spider_test.mjs', 'passive_test.mjs', 'active_test.mjs', 'scan_e2e_test.mjs', 'coverage_test.mjs', 'html_viewer_test.mjs', 'llm_config_test.mjs'];
+const order = ['core_test.mjs', 'authorization_test.mjs', 'risk_catalog_test.mjs', 'spider_test.mjs', 'passive_test.mjs', 'active_test.mjs', 'scan_e2e_test.mjs', 'coverage_test.mjs', 'html_viewer_test.mjs', 'llm_config_test.mjs', 'target_auth_test.mjs'];
 let totalPassed = 0, totalFailed = 0;
 for (const file of order) {
   const mod = await import(testDir + '/' + file);

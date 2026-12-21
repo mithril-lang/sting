@@ -153,6 +153,44 @@ function llmKeyPresent(candidateName) {
   return out;
 }
 
+
+function targetAuthEnv() {
+  const picked = {};
+  const read = (name) => {
+    const value = process.env[name];
+    return typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
+  };
+  const bearerEnv = read("STING_TARGET_AUTH_BEARER_ENV");
+  const cookieEnv = read("STING_TARGET_AUTH_COOKIE_ENV");
+  if (bearerEnv !== undefined) picked["target-auth-bearer-env"] = bearerEnv;
+  if (cookieEnv !== undefined) picked["target-auth-cookie-env"] = cookieEnv;
+  return picked;
+}
+
+function targetAuthValuePresent(name) {
+  const value = process.env[name];
+  return typeof value === "string" && value.trim() !== "" && !/[\u0000-\u001F\u007F]/.test(value);
+}
+
+function targetAuthKeyPresent(bearerName, cookieName) {
+  const out = {};
+  const present = (name) => typeof process.env[name] === "string" && process.env[name].trim() !== "";
+  for (const name of ["STING_TARGET_AUTH_BEARER_ENV", "STING_TARGET_AUTH_COOKIE_ENV"]) {
+    if (present(name)) out[name] = true;
+  }
+  const candidates = [];
+  for (const candidate of [bearerName, cookieName]) {
+    if (typeof candidate === "string" && candidate.trim() !== "") candidates.push(candidate.trim());
+  }
+  const namedFromEnv = [process.env.STING_TARGET_AUTH_BEARER_ENV, process.env.STING_TARGET_AUTH_COOKIE_ENV];
+  for (const candidate of namedFromEnv) {
+    if (typeof candidate === "string" && candidate.trim() !== "") candidates.push(candidate.trim());
+  }
+  for (const name of candidates) {
+    if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && targetAuthValuePresent(name)) out[name] = true;
+  }
+  return out;
+}
 function llmChatHost(request) {
   const fail = (code) => ({ status: 599, headers: { "sting-llm-error": code }, body: "", "llm-error": code });
   if (!request || typeof request !== "object") return fail("llm-unavailable");
@@ -258,8 +296,9 @@ const transport = {
       throw new Error("Requested method is outside the approved scope.");
     }
     let url;
+    let parsed;
     try {
-      const parsed = new URL(String(request.url));
+      parsed = new URL(String(request.url));
       if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
         throw new Error("unsupported protocol");
       }
@@ -271,6 +310,50 @@ const transport = {
         body: "",
       };
     }
+    let headerFile = null;
+    const descriptor = request["target-auth"];
+    if (descriptor && typeof descriptor === "object") {
+      if ((parsed.username !== "" && parsed.username !== undefined) || (parsed.password !== "" && parsed.password !== undefined)) {
+        return { status: 599, headers: { "sting-transport-error": "target-auth-invalid" }, body: "" };
+      }
+      if (parsed.protocol === "http:") {
+        const hn = String(parsed.hostname || "").toLowerCase();
+        if (hn !== "127.0.0.1" && hn !== "localhost" && hn !== "::1" && hn !== "[::1]") {
+          return { status: 599, headers: { "sting-transport-error": "target-auth-invalid" }, body: "" };
+        }
+      }
+    }
+    let headerArgs = [];
+    if (descriptor && typeof descriptor === "object") {
+      const lines = [];
+      const specs = [
+        { name: descriptor["bearer-env"], header: "Authorization: Bearer " },
+        { name: descriptor["cookie-env"], header: "Cookie: " },
+      ];
+      let authError = null;
+      for (const spec of specs) {
+        const name = typeof spec.name === "string" ? spec.name.trim() : "";
+        if (name === "") continue;
+        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) { authError = "target-auth-invalid"; break; }
+        const value = process.env[name];
+        if (typeof value !== "string" || value.trim() === "" || /[\u0000-\u001F\u007F]/.test(value)) { authError = "target-auth-missing"; break; }
+        lines.push(spec.header + value);
+      }
+      if (authError) {
+        return { status: 599, headers: { "sting-transport-error": authError }, body: "" };
+      }
+      if (lines.length > 0) {
+        headerFile = path.join(os.tmpdir(), "sting-target-auth-" + process.pid + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10) + ".hdr");
+        try {
+          fs.writeFileSync(headerFile, lines.join(NL) + NL, { encoding: "utf8", mode: 0o600, flag: "wx" });
+          try { fs.chmodSync(headerFile, 0o600); } catch {}
+        } catch {
+          try { fs.unlinkSync(headerFile); } catch {}
+          return { status: 599, headers: { "sting-transport-error": "target-auth-missing" }, body: "" };
+        }
+        headerArgs = ["-H", "@" + headerFile];
+      }
+    }
     const args = [
       "-q",
       "-sS",
@@ -280,13 +363,19 @@ const transport = {
       "--max-time", String(REQUEST_TIMEOUT_SECONDS),
       "--max-filesize", String(MAX_BODY_BYTES),
       "-A", "sting/1.0",
+      ...headerArgs,
       "-D", "-",
       "-o", "-",
       "-w", NL + "__sting_status__:%{http_code}",
       "--",
       url,
     ];
-    const result = spawnSync("curl", args, { encoding: "utf8", maxBuffer: MAX_BODY_BYTES * 4 + 1024 * 1024 });
+    let result;
+    try {
+      result = spawnSync("curl", args, { encoding: "utf8", maxBuffer: MAX_BODY_BYTES * 4 + 1024 * 1024 });
+    } finally {
+      if (headerFile) { try { fs.unlinkSync(headerFile); } catch {} }
+    }
     if (result.error || result.status !== 0) {
       return {
         status: 599,
@@ -431,6 +520,8 @@ function makeRunsHost(runsDir) {
           "report/findings": plain.findings,
           "report/catalog": { version: catalog.version, "last-updated": catalog.last_updated },
           "report/llm-summary": plain.llm_summary || undefined,
+          "report/target-auth-bearer-env": plain.target_auth_bearer_env || undefined,
+          "report/target-auth-cookie-env": plain.target_auth_cookie_env || undefined,
         };
       } catch {
         return undefined;
@@ -501,6 +592,8 @@ const host = {
   },
   llmEnv,
   llmKeyPresent,
+  targetAuthEnv,
+  targetAuthKeyPresent,
   loadConfigText(filePath) {
     try {
       return fs.readFileSync(String(filePath), "utf8");

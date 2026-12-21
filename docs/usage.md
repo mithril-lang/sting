@@ -84,6 +84,8 @@ sting --target https://example.test/app/ --yes --approval-id appr-1 --config ./s
 | `--llm-model <id>` | LLM model identifier sent to the provider. |
 | `--llm-base-url <url>` | LLM OpenAI-compatible base URL. Required for `custom`. |
 | `--llm-api-key-env <name>` | Name of the environment variable holding your API key. Never pass a raw key on the command line. |
+| `--target-auth-bearer-env <name>` | Name of the environment variable holding the bearer token for the target. Never pass a raw token on the command line. |
+| `--target-auth-cookie-env <name>` | Name of the environment variable holding the cookie header value for the target. Never pass a raw cookie on the command line. |
 
 ## Config
 
@@ -115,6 +117,33 @@ Fail-closed rules. When an LLM is configured but the named key variable is unset
 
 OpenRouter attribution applies only when the provider is `openrouter`. Sting sends `HTTP-Referer: https://mithril.fund`, `X-OpenRouter-Title: Mithril Agent - Sting`, and `X-OpenRouter-Categories: cli-agent,security`. Per the OpenRouter app-attribution docs, a new Referer creates a public app by default. Set `STING_LLM_APP_VISIBILITY=hidden` (or config `llm-app-visibility=hidden`) to also send `X-OpenRouter-App-Visibility: hidden`. Only the exact value `hidden` is forwarded; any other value is ignored, and CR or LF in the value can never inject a header line. The visibility header is sent only when you set it explicitly. No attribution headers are sent for other providers.
 
+## Authenticated targets (grey-box)
+
+When the target requires authentication, name the environment variables that hold the credentials instead of passing credential values. Sting attaches the credentials only to requests inside the approved scope, and the secret values never enter the .mith layer, config files, reports, or curl arguments.
+
+```sh
+export MY_APP_BEARER="..."
+export MY_APP_COOKIE="..."
+sting --target https://app.example.test/ --yes --approval-id appr-1 --target-auth-bearer-env MY_APP_BEARER --target-auth-cookie-env MY_APP_COOKIE
+```
+
+Precedence is flag, then environment, then config, then none. The environment variables are `STING_TARGET_AUTH_BEARER_ENV` and `STING_TARGET_AUTH_COOKIE_ENV`. The matching config keys are `target-auth-bearer-env` and `target-auth-cookie-env`. Config files use line-based `key=value` lines for these keys. When neither name is set anywhere, the run carries no target auth and behaves exactly as before.
+
+```text
+target-auth-bearer-env=MY_APP_BEARER
+target-auth-cookie-env=MY_APP_COOKIE
+```
+
+Each name must match `^[A-Za-z_][A-Za-z0-9_]*$`. The scanner core validates the names and checks presence by name only. The host reads the values from the named variables, requires each value to be non-empty with no CR or LF, writes the Authorization and Cookie header lines only into a temporary 0600 header file for the curl call, and removes the file after the call. Values stay in environment variables read by the host. The .mith layer, config files, report.json, report.html, scan.json, stdout, and stderr carry names only, never values.
+
+Fail-closed rules. When a name is invalid, the run stops before any network call with `target-auth-invalid`. When a configured variable is unset, empty, or CR/LF-bearing, the run stops before any network call with `target-auth-missing`. These codes are distinct from `authorization-required`, which still covers missing approval records. A plaintext rule applies as well. When any target auth is configured and the target URL is plain http to a non-loopback host, the run stops before any network call with `target-auth-invalid`. Loopback hosts are 127.0.0.1, localhost, and ::1. Remote https targets and loopback http targets are allowed.
+
+Scope rule. The auth descriptor carrying env names only attaches to a request only after the approval scope check and URL validation succeed for that URL. Out-of-scope or unapproved URLs never receive auth, and spider URL skipping is unchanged.
+
+Troubleshooting:
+
+- `target-auth-invalid` — an auth env name is malformed, or the target is plaintext http to a non-loopback host with auth configured. Fix the name or use https with a loopback exception for http. No network call was made.
+- `target-auth-missing` — a configured auth variable is unset, empty, or CR/LF-bearing. Set the named variable in the environment and retry. No network call was made.
 ## Local viewer
 
 ```sh
@@ -140,7 +169,7 @@ bash scripts/public-export-check.sh
 bash scripts/wire-e2e.sh
 ```
 
-Expect ten test files and a final `TOTAL passed=… failed=0` line. The CWE coverage gate runs inside `coverage_test` over the converted catalog with synthetic fixtures. `scripts/check-release-drift.sh` rebuilds `lib.mjs` through the release path and fails on byte drift, missing required imports, or missing public exports. `scripts/wire-e2e.sh` runs the built launcher against a real loopback server, and `scripts/llm-stub-e2e.sh` exercises the LLM summary against a loopback stub. Compiled `.mjs` artifacts must never be committed; the only tracked `.mjs` files are the test loader and the host launcher template.
+Expect eleven test files and a final `TOTAL passed=… failed=0` line. The CWE coverage gate runs inside `coverage_test` over the converted catalog with synthetic fixtures. `scripts/check-release-drift.sh` rebuilds `lib.mjs` through the release path and fails on byte drift, missing required imports, or missing public exports. `scripts/wire-e2e.sh` runs the built launcher against a real loopback server, and `scripts/llm-stub-e2e.sh` exercises the LLM summary against a loopback stub, and `scripts/target-auth-e2e.sh` exercises grey-box target auth against a loopback server. Compiled `.mjs` artifacts must never be committed; the only tracked `.mjs` files are the test loader and the host launcher template.
 
 ## Troubleshooting
 
