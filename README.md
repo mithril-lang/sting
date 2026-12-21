@@ -49,7 +49,7 @@ Three steps from a clean clone to a readable report.
 **1. Install.** Run the bootstrapper, which downloads the latest release tarball and puts `sting` on your PATH. The bootstrapper contains no scan logic and only execs the mith binary.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/mithril-lang/mithril-scanner-oss/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/mithril-lang/sting/main/install.sh | bash
 ```
 
 Until the first GitHub release is published, build from source with the pinned upstream compiler (see [docs/usage.md](docs/usage.md) for the exact compile commands).

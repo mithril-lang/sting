@@ -7,7 +7,7 @@ sting is a mith-only authorized web vulnerability scanner. The canonical impleme
 Run the bootstrapper. It downloads the latest GitHub release tarball for `mithril-lang/sting`, extracts it under the sting data directory, and puts a `sting` launcher on your PATH. The bootstrapper contains no scan logic and only execs the mith binary.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/mithril-lang/mithril-scanner-oss/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/mithril-lang/sting/main/install.sh | bash
 sting --help
 ```
 
