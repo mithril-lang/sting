@@ -18,7 +18,9 @@
 // Failure policy: a transport failure (timeout, size cap, unreachable host,
 // or curl error) returns a synthetic 599 response with an empty body and a
 // sting-transport-error header. The scanner records that response and keeps
-// crawling other queued pages. Only non-GET requests are refused, and they
+// crawling other queued pages. A non-2xx provider response is recorded as a
+// status-only llm error with an empty body so provider error text never reaches
+// reports or stdout. Only non-GET requests are refused, and they
 // are refused before any network call.
 //
 // Approval ledger: appendApproval records one JSON object per line in the
@@ -228,6 +230,9 @@ function llmChatHost(request) {
   }
   let body = headAndBody.slice(bodyStart);
   if (body.length > MAX_BODY_BYTES) body = body.slice(0, MAX_BODY_BYTES);
+  if (!(status >= 200 && status < 300)) {
+    return { status, headers, body: "", "llm-error": "provider HTTP " + String(status) + " (body omitted)" };
+  }
   return { status, headers, body };
 }
 
