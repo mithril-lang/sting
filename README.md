@@ -1,4 +1,4 @@
-# sting
+# Sting
 
 The open-source AI pentesting tool in mith. Autonomous agents that find and fix your app vulnerabilities, with every rule defined as ontology as code.
 
@@ -10,15 +10,15 @@ The open-source AI pentesting tool in mith. Autonomous agents that find and fix 
 [![CI](https://img.shields.io/badge/CI-mith%20tests-green)](https://github.com/mithril-lang/sting/actions/workflows/ci.yml)
 [![Follow on X](https://img.shields.io/badge/Follow%20on%20X-%40fund__mithril-black)](https://x.com/fund_mithril)
 
-The release badge above shows the latest GitHub release tarball version. There is no PyPI package for sting, so the GitHub release badge is used in place of a package-version badge.
+The release badge above shows the latest GitHub release tarball version. There is no PyPI package for Sting, so the GitHub release badge is used in place of a package-version badge.
 
-sting is an authorized web vulnerability scanner written only in mith. Every rule, catalog entry, and domain type is defined as a checked-in `.mith` ontology record. Generated artifacts are derived from those records and are never the source of truth.
+Sting is an authorized web vulnerability scanner written only in mith. Every rule, catalog entry, and domain type is defined as a checked-in `.mith` ontology record. Generated artifacts are derived from those records and are never the source of truth.
 
-![Synthetic sting run](docs/assets/screenshot.png)
+![Synthetic Sting run](docs/assets/screenshot.png)
 
 *Terminal transcript from a real synthetic fixture run (loopback transport, seeded findings). The screenshot was captured from an actual `runMain` wizard run against the test fixture target.*
 
-> **Tip — GitHub Actions or CI integration.** Run sting non-interactively with `--yes --approval-id <id>` and an approval ledger file so the same run reproduces in CI. The wizard path and the flag path record the same approval shape. See [docs/usage.md](docs/usage.md). Discord information is not recorded in this repository, so no Discord badge is shown.
+> **Tip — GitHub Actions or CI integration.** Run Sting non-interactively with `--yes --approval-id <id>` and an approval ledger file so the same run reproduces in CI. The wizard path and the flag path record the same approval shape. See [docs/usage.md](docs/usage.md). Discord information is not recorded in this repository, so no Discord badge is shown.
 
 ## Capabilities
 
@@ -54,7 +54,7 @@ curl -fsSL https://raw.githubusercontent.com/mithril-lang/sting/main/install.sh 
 
 Until the first GitHub release is published, build from source with the pinned upstream compiler (see [docs/usage.md](docs/usage.md) for the exact compile commands).
 
-**2. First run.** Point sting at a target you own or are explicitly authorized to test. The wizard asks for the target, an authorization confirmation recorded in the approval ledger, an active-scan opt-in that defaults to off, and a max-pages default.
+**2. First run.** Point Sting at a target you own or are explicitly authorized to test. The wizard asks for the target, an authorization confirmation recorded in the approval ledger, an active-scan opt-in that defaults to off, and a max-pages default.
 
 ```text
 $ sting --target https://example.test/app/
@@ -81,7 +81,7 @@ Troubleshooting. An `authorization-required` result means no valid approval reco
 
 ## Security limitations
 
-sting is a defensive scanner for explicitly authorized assets only. It requires a current approval-ledger record before any active probe. A clean report is not a scan certificate and does not prove complete coverage or absence of vulnerabilities. The public tree contains no customer data, credentials, operator profiles, or hosted configuration, and no OWASP ZAP code or payloads. The loopback viewer is loopback-only and in-memory and makes no remote authentication claim. See [docs/public-scope.md](docs/public-scope.md) for the full public-scope guarantees and limitations.
+Sting is a defensive scanner for explicitly authorized assets only. It requires a current approval-ledger record before any active probe. A clean report is not a scan certificate and does not prove complete coverage or absence of vulnerabilities. The public tree contains no customer data, credentials, operator profiles, or hosted configuration, and no OWASP ZAP code or payloads. The loopback viewer is loopback-only and in-memory and makes no remote authentication claim. See [docs/public-scope.md](docs/public-scope.md) for the full public-scope guarantees and limitations.
 
 ## Development
 

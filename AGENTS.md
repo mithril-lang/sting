@@ -1,6 +1,6 @@
-# sting — agent notes
+# Sting — agent notes
 
-**sting is an independent project** in the `mithril-lang` organization. The repository was renamed from `mithril-lang/mithril-scanner-oss` to `mithril-lang/sting`. Do not rename or change visibility from a worker task unless the coordinator explicitly sequences it.
+**Sting is an independent project** in the `mithril-lang` organization. The repository was renamed from `mithril-lang/mithril-scanner-oss` to `mithril-lang/sting`. Do not rename or change visibility from a worker task unless the coordinator explicitly sequences it.
 
 ## Canonical language
 
