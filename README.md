@@ -30,7 +30,8 @@ Sting is an authorized web vulnerability scanner written only in mith. Every rul
 | Rule registry | 434 rules in `src/mith/rules.mith` |
 | CWE matrix | 434 matrix rows in `src/mith/matrix.mith` |
 | CWE/CVE catalog | 27 catalog entries in `src/mith/catalogdata.mith` |
-| Ontology | 8 canonical types in `src/mith/ontology.mith` (Target, Authorization, ScanRun, Finding, Rule, CweEntry, CVE, ApprovalLedger) |
+| Ontology | 9 canonical types in `src/mith/ontology.mith` (Target, Authorization, ScanRun, Finding, Rule, CweEntry, CVE, ApprovalLedger, BatchRun) |
+| Multiple targets | Repeated `--target`/`--url` flags scan several authorized targets sequentially in one invocation, each with its own report and per-target approval check, plus a `batch-summary.json` (see [docs/usage.md](docs/usage.md#multiple-targets)) |
 | Reports | Terminal summary, JSON report, and standalone HTML report with inline CSS and no JavaScript required to read it |
 | Local viewer | Loopback-only viewer over past runs, served through a mith host-function boundary |
 | LLM summary (optional, BYOK) | Your own provider key via `STING_LLM_*` variables; OpenRouter requests are attributed as Mithril Agent - Sting. See [docs/usage.md](docs/usage.md) |

@@ -609,6 +609,9 @@ try {
     process.stderr.write("sting: " + String(result.error) + NL);
     process.exit(1);
   }
+  if (result && Number.isInteger(result["exit-code"]) && result["exit-code"] !== 0) {
+    process.exit(result["exit-code"]);
+  }
   if (result && result.mode === "serve") {
     const server = startViewer(String(result["runs-dir"] || parseRunsDir(argv)), Number(result.port) || parseServePort(argv));
     server.on("listening", () => {

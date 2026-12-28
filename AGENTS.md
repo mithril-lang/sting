@@ -10,7 +10,7 @@
 
 ## Ontology as code
 
-The scanner domain (Target, Authorization, ScanRun, Finding, Rule, CweEntry, CVE, ApprovalLedger) is defined as checked-in `.mith` ontology records in `src/mith/ontology.mith`. The rule registry, CWE matrix, and catalog data are derived artifacts checked in as `.mith` data records. The checked-in `.mith` ontology is canonical; generated artifacts are derived. CI fails when the generated registry or README capability numbers drift from the ontology records.
+The scanner domain (Target, Authorization, ScanRun, Finding, Rule, CweEntry, CVE, ApprovalLedger, BatchRun) is defined as checked-in `.mith` ontology records in `src/mith/ontology.mith`. The rule registry, CWE matrix, and catalog data are derived artifacts checked in as `.mith` data records. The checked-in `.mith` ontology is canonical; generated artifacts are derived. CI fails when the generated registry or README capability numbers drift from the ontology records.
 
 ## Authorization invariant
 
