@@ -91,7 +91,7 @@ Outputs. Targets run sequentially in the given order. Each target writes its own
 {"status":"ok","targets":[{"target":"https://a.example.test/","status":"ok","report":"runs/run-1-t0/report.json","finding-count":3},{"target":"https://b.example.test/","status":"authorization-required","report":"","finding-count":0}]}
 ```
 
-Per target, `status` is `ok`, `authorization-required`, or `error`; `report` is the path of that target's `report.json` (empty when no report was produced); `finding-count` is the number of findings in that report. The batch `status` is `ok` only when every target is `ok`, otherwise `failure`. The process exit code is `0` only when every target completed, and non-zero otherwise. Duplicate and ambiguous-approval rejections happen before any probe and write no batch summary. `--serve` is unchanged and applies to single-target invocations.
+Per target, `status` is `ok`, `authorization-required`, or `error`; `report` is the path of that target's `report.json` (empty when no report was produced); `finding-count` is the number of findings in that report. The batch `status` is `ok` only when every target is `ok`, otherwise `failure`. The process exit code is `0` only when every target completed, and non-zero otherwise. `ok` means the scan finished, as for a single target. It does not mean the target answered: an unreachable page is recorded as a synthetic 599 response, so its report can still list missing-header findings. Duplicate and ambiguous-approval rejections happen before any probe and write no batch summary. `--serve` is unchanged and applies to single-target invocations.
 
 ## Flags
 

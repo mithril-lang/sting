@@ -160,6 +160,28 @@ if [ "$hits_after" = "$hits_before" ]; then note "case3 zero network hits"; else
 if grep -q "authorization-required" "$BASE/case3/stderr.txt"; then note "case3 authorization-required on stderr"; else echo "FAIL case3: no authorization-required"; cat "$BASE/case3/stderr.txt"; FAIL=1; fi
 if [ -e "$BASE/case3/runs" ] && find "$BASE/case3/runs" -name report.json | grep -q .; then echo "FAIL case3: report written"; FAIL=1; else note "case3 no report written"; fi
 
+# Case 3b: batch runs use the config file, survive a malformed target, and
+# match an approval for a target on the scheme's default port.
+mkdir -p "$BASE/case3b"
+{
+  printf '{"id":"cap10","target":"%s","mode":"passive","max-pages":10}\n' "$TARGET"
+  printf '{"id":"cap10-app","target":"%sapp/","mode":"passive","max-pages":10}\n' "$TARGET"
+  printf '{"id":"default-port","target":"https://127.0.0.1/","mode":"passive","max-pages":50}\n'
+} > "$BASE/case3b/ledger.jsonl"
+printf 'max-pages = 10\n' > "$BASE/case3b/config"
+batch_check() { # name, expected exit, python assertion over the summary targets, launcher args
+  local name=$1 want=$2 assertion=$3; shift 3
+  STING_APPROVALS_FILE="$BASE/case3b/ledger.jsonl" "$LAUNCHER" "$@" --yes --runs-dir "$BASE/case3b/$name" > "$BASE/case3b/$name.out" 2> "$BASE/case3b/$name.err"
+  local code=$?
+  if [ "$code" = "$want" ] && python3 -c "import json,sys; s=[t['status'] for t in json.load(open(sys.argv[1]))['targets']]; assert $assertion, s" "$BASE/case3b/$name/batch-summary.json"; then note "case3b $name"; else echo "FAIL case3b $name: exit $code"; cat "$BASE/case3b/$name.err"; FAIL=1; fi
+}
+batch_check config-cap 0 "s==['ok','ok']" --target "$TARGET" --target "${TARGET}app/" --approval-id cap10 --approval-id cap10-app --config "$BASE/case3b/config"
+batch_check flag-default-cap 1 "s==['authorization-required']*2" --target "$TARGET" --target "${TARGET}app/" --approval-id cap10 --approval-id cap10-app
+batch_check malformed-last 1 "s[0]=='ok' and s[1]!='ok'" --target "$TARGET" --target "127.0.0.1:$PORT/" --approval-id cap10 --max-pages 10
+STING_APPROVALS_FILE="$BASE/case3b/ledger.jsonl" "$LAUNCHER" --target "https://127.0.0.1/" --yes --approval-id default-port --runs-dir "$BASE/case3b/port" > /dev/null 2> "$BASE/case3b/port.err"
+port_report=$(find "$BASE/case3b/port" -name report.json 2>/dev/null | head -1)
+if [ -n "$port_report" ] && python3 -c "import json,sys; c=json.load(open(sys.argv[1]))['coverage']; assert c['attempted_pages']==1, c" "$port_report"; then note "case3b default port approval matches"; else echo "FAIL case3b default port"; FAIL=1; fi
+
 # Case 4: viewer lists the case1 run.
 mkdir -p "$BASE/case4"
 STING_APPROVALS_FILE="$BASE/case4/approvals.jsonl" "$LAUNCHER" --serve --runs-dir "$BASE/case1/runs" > "$BASE/case4/viewer.log" 2>&1 &
