@@ -65,15 +65,41 @@ printf '{"id":"appr-1","target":"https://example.test/app/","mode":"passive","ma
 sting --target https://example.test/app/ --yes --approval-id appr-1 --config ./sting.mith --no-color
 ```
 
-`--yes` requires `--approval-id`. Without it the run returns `authorization-required` and makes no network calls. The approval id must exist in the ledger file with a matching mode, a cap that covers `--max-pages`, and a target that covers `--target`. Wizard-created approvals already sit in the same file, so an id recorded by an interactive run resolves for a later `--yes` run against the same target. Command-line values win over config file values. When `--config` points at a missing file, the run continues with command-line and wizard values only.
+`--yes` requires `--approval-id`. Without it the run returns `authorization-required` and makes no network calls. Repeat `--target` (or `--url`) and `--approval-id` to scan several targets in one invocation; see [Multiple targets](#multiple-targets). The approval id must exist in the ledger file with a matching mode, a cap that covers `--max-pages`, and a target that covers `--target`. Wizard-created approvals already sit in the same file, so an id recorded by an interactive run resolves for a later `--yes` run against the same target. Command-line values win over config file values. When `--config` points at a missing file, the run continues with command-line and wizard values only.
+
+## Multiple targets
+
+```sh
+sting --target https://a.example.test/ --target https://b.example.test/ --yes --approval-id appr-a --approval-id appr-b --no-color
+```
+
+Repeat `--target` or `--url` (both forms, space or `=`) to collect an ordered target list. A single target behaves exactly as before. More than one target, or more than one `--approval-id`, selects batch mode. Batch mode is non-interactive: each target runs through the same single-target scan path with `--yes` semantics, so the wizard is not used for batch runs. Other flags (`--max-pages`, `--config`, `--active`, `--runs-dir`, `--llm-*`) apply to every target in the batch. Target auth is one credential, so it is sent to one origin only: when a bearer or cookie variable is configured (by flag, environment or config file) and the targets are on more than one origin, the invocation fails closed with `target-auth-invalid` before any probe. Scan those origins in separate runs. The plaintext-http target-auth check still applies per target; secret values are never logged.
+
+Approval alignment rule. The approval ids must align with the targets in one of these ways:
+
+- No `--approval-id`: every target fails with `authorization-required` and sends no probe.
+- One `--approval-id`: shared approval. It is checked against each target individually; a target it does not cover fails with `authorization-required` and sends no probe, while covered targets still scan.
+- One `--approval-id` per target, in order: target *i* uses approval *i* and must be covered by it.
+
+Any other count (for example two ids for three targets) is ambiguous: the invocation fails closed with `authorization-required` before any probe. One target's approval failure never approves another target and never aborts the remaining targets.
+
+Duplicate rule. The same target twice in one invocation (compared after trimming surrounding whitespace) is rejected before any probe with the error `duplicate-target` and a non-zero exit.
+
+Outputs. Targets run sequentially in the given order. Each target writes its own `report.json`, `report.html`, and `scan.json` in its own run directory under the runs directory (`runs/<run-id>-t0/`, `runs/<run-id>-t1/`, … in scan order, keeps batch run directories distinct even when runs start in the same millisecond). After all targets finish, one batch summary is written to `<runs-dir>/batch-summary.json`:
+
+```json
+{"status":"ok","targets":[{"target":"https://a.example.test/","status":"ok","report":"runs/run-1-t0/report.json","finding-count":3},{"target":"https://b.example.test/","status":"authorization-required","report":"","finding-count":0}]}
+```
+
+Per target, `status` is `ok`, `authorization-required`, or `error`; `report` is the path of that target's `report.json` (empty when no report was produced); `finding-count` is the number of findings in that report. The batch `status` is `ok` only when every target is `ok`, otherwise `failure`. The process exit code is `0` only when every target completed, and non-zero otherwise. `ok` means the scan finished, as for a single target. It does not mean the target answered: an unreachable page is recorded as a synthetic 599 response, so its report can still list missing-header findings. Duplicate and ambiguous-approval rejections happen before any probe and write no batch summary. `--serve` is unchanged and applies to single-target invocations.
 
 ## Flags
 
 | Flag | Effect |
 |---|---|
-| `--target <url>` | Authorized target URL. The wizard asks when omitted. |
+| `--target <url>` | Authorized target URL. Repeatable: each occurrence adds one target in order. The wizard asks when omitted (single-target runs only). |
 | `--yes` | Non-interactive mode. Requires `--approval-id`. |
-| `--approval-id <id>` | Approval ledger record covering target, mode, and page cap. |
+| `--approval-id <id>` | Approval ledger record covering target, mode, and page cap. Repeatable; see the alignment rule under [Multiple targets](#multiple-targets). |
 | `--config <path>` | Load a Sting config file in mith data form. |
 | `--active` | Opt in to active probes, only with a recorded `active` approval. |
 | `--max-pages <n>` | Page cap, 1 to 500. Default 50. |
@@ -169,11 +195,13 @@ bash scripts/public-export-check.sh
 bash scripts/wire-e2e.sh
 ```
 
-Expect eleven test files and a final `TOTAL passed=… failed=0` line. The CWE coverage gate runs inside `coverage_test` over the converted catalog with synthetic fixtures. `scripts/check-release-drift.sh` rebuilds `lib.mjs` through the release path and fails on byte drift, missing required imports, or missing public exports. `scripts/wire-e2e.sh` runs the built launcher against a real loopback server, and `scripts/llm-stub-e2e.sh` exercises the LLM summary against a loopback stub, and `scripts/target-auth-e2e.sh` exercises grey-box target auth against a loopback server. Compiled `.mjs` artifacts must never be committed; the only tracked `.mjs` files are the test loader and the host launcher template.
+Expect twelve test files and a final `TOTAL passed=… failed=0` line. The CWE coverage gate runs inside `coverage_test` over the converted catalog with synthetic fixtures. `scripts/check-release-drift.sh` rebuilds `lib.mjs` through the release path and fails on byte drift, missing required imports, or missing public exports. `scripts/wire-e2e.sh` runs the built launcher against a real loopback server, and `scripts/llm-stub-e2e.sh` exercises the LLM summary against a loopback stub, and `scripts/target-auth-e2e.sh` exercises grey-box target auth against a loopback server. Compiled `.mjs` artifacts must never be committed; the only tracked `.mjs` files are the test loader and the host launcher template.
 
 ## Troubleshooting
 
 - `authorization-required` — no valid approval record covers the target, mode, and page cap, or `--yes` was given without `--approval-id`. Record approval through the wizard confirmation or an approval ledger file, then retry.
+- `duplicate-target` — the same target appeared twice in one multi-target invocation. Remove the duplicate and retry; no probe was sent and no batch summary was written.
+- Batch exit non-zero — at least one target in a multi-target run ended `authorization-required` or `error`. Read `<runs-dir>/batch-summary.json` for the per-target status; other targets still completed their scans.
 - Transport unreachable — check the target URL and loopback or network reachability, then retry. Failed requests record a 599 response for that page and the crawl continues with other queued pages.
 - Page cap reached — the run reports `collection-state` as capped rather than complete. Raise `--max-pages` only under the same recorded approval.
 - `llm-key-missing` — an LLM provider is configured but the named key variable is unset or empty. Set `STING_LLM_API_KEY`, or pass `--llm-api-key-env <name>` naming a variable you have set. No network call was made.

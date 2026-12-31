@@ -81,9 +81,15 @@ function appendApprovalRecord(record) {
   return id;
 }
 
+// The scanner compares origins with an explicit port, so https://host/ is https://host:443.
+function originWithPort(parsed) {
+  const port = parsed.port || (parsed.protocol === "https:" ? "443" : "80");
+  return parsed.protocol + "//" + parsed.hostname + ":" + port;
+}
+
 function assetForTarget(target) {
   const parsed = new URL(target);
-  const origin = parsed.origin;
+  const origin = originWithPort(parsed);
   let assetPath = parsed.pathname || "/";
   if (!assetPath.endsWith("/")) {
     const lastSegment = assetPath.slice(assetPath.lastIndexOf("/") + 1);
@@ -100,7 +106,7 @@ function urlInsideAsset(url, asset) {
   } catch {
     return false;
   }
-  if (parsed.origin !== asset.origin) return false;
+  if (originWithPort(parsed) !== asset.origin) return false;
   let pathname;
   let assetPath;
   try {
@@ -608,6 +614,9 @@ try {
   if (result && result.error) {
     process.stderr.write("sting: " + String(result.error) + NL);
     process.exit(1);
+  }
+  if (result && Number.isInteger(result["exit-code"]) && result["exit-code"] !== 0) {
+    process.exit(result["exit-code"]);
   }
   if (result && result.mode === "serve") {
     const server = startViewer(String(result["runs-dir"] || parseRunsDir(argv)), Number(result.port) || parseServePort(argv));

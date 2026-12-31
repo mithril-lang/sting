@@ -29,3 +29,7 @@ The wizard writes these fields from the operator answers. A human reviewer must 
 - No approval record, or a record that does not cover the target URL path, returns `authorization-required`.
 - Active mode without a recorded `active` approval sends no probe.
 - A page cap outside 1 to 500, an empty asset list, or an unknown request field is refused before any network call.
+
+## Multiple targets
+
+With repeated `--target`/`--url` flags, approval is still checked per target before any probe to that target. One `--approval-id` is shared and must cover each target it is used for; repeated `--approval-id` values align 1:1 with targets in order. Any other count is ambiguous and fails closed with `authorization-required` before any probe. A target without a covering approval sends no probe and does not affect the other targets. Duplicate targets in one invocation are rejected with `duplicate-target` before any probe. See [Multiple targets](usage.md#multiple-targets) in the usage docs.
